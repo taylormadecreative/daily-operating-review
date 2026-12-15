@@ -2,21 +2,25 @@
 // the function × area matrix, trends and key metrics, issues and actions,
 // and the daily questions. Every number is calculated from the month.
 
-import { dailySeries, isoForDay, dateBounds, notesFor, noteParagraphs, entryInfo, hasProblem, kpiRowsFor, NO_ISSUE } from './store.js?v=20261123-135808';
+import { dailySeries, isoForDay, dateBounds, notesFor, noteParagraphs, entryInfo, hasProblem, kpiRowsFor, NO_ISSUE } from './store.js?v=20261215-140707';
 import {
   ON, OFF, NOT_ENTERED, NO_GOAL, NO_PRODUCTION, NOT_TRACKED, STATUS_WORD,
   dayStatus, monthStatus, isProductionDay, compareToGoal, boardSummary, statusWord,
-} from './status.js?v=20261123-135808';
+} from './status.js?v=20261215-140707';
 import {
   formatPair, glossaryTerm, formatDayLong, formatDayMedium, formatEnteredAt, formatTicks, dayHeading, plainLabel,
-} from './format.js?v=20261123-135808';
-import { esc, termButton, GLYPH, issueStatusMarkup } from './ui.js?v=20261123-135808';
-import { icon } from './icons.js?v=20261123-135808';
-import { getUndoable, plantName, actionStateFor, needsSummary, ACTION_WORD, recordedOn, issueGap, ISSUE_GAP_WORD, NO_FUNCTIONS, periodDateMarkup } from './board.js?v=20261123-135808';
-import { getIdentity } from './identity.js?v=20261123-135808';
-import { isVerifiedAction, isCompletedAction } from './action-state.js?v=20261123-135808';
-import { pageHref } from './shell.js?v=20261123-135808';
-import { weekGlance } from './wor.js?v=20261123-135808';
+} from './format.js?v=20261215-140707';
+import { esc, termButton, GLYPH, issueStatusMarkup } from './ui.js?v=20261215-140707';
+import { icon, DEPT_ICON } from './icons.js?v=20261215-140707';
+import { getUndoable, plantName, actionStateFor, needsSummary, ACTION_WORD, recordedOn, issueGap, ISSUE_GAP_WORD, NO_FUNCTIONS, periodDateMarkup } from './board.js?v=20261215-140707';
+import { getIdentity } from './identity.js?v=20261215-140707';
+import { isVerifiedAction, isCompletedAction } from './action-state.js?v=20261215-140707';
+import { pageHref } from './shell.js?v=20261215-140707';
+import { weekGlance } from './wor.js?v=20261215-140707';
+import { dayCostNote, worthAsk } from './worth.js?v=20261215-140707';
+import { dayCosts } from './value.js?v=20261215-140707';
+import { realityChecks, realityMarkup } from './reality.js?v=20261215-140707';
+import { readValues, earlierOf } from './store.js?v=20261215-140707';
 
 export const AREA_OPTIONS = [
   { id: 'all', name: 'Plant total' },
@@ -107,7 +111,37 @@ function weekLineMarkup(month, day) {
   return `This week so far: <strong>${g.on} of ${g.total} on track</strong> <span class="nowrap">(through ${esc(through)})</span>${trend}${off}<span class="h-week-go"><span class="h-sum-sep" aria-hidden="true"> · </span><span class="sr-only">. </span>${link}</span>`;
 }
 
+/**
+ * Under the week line: what the day's misses cost at the values a person typed (or the quiet way to
+ * type them), then any goal reality check. Empty when there is neither.
+ */
+function worthMarkup(month, day, area) {
+  if (area && area !== 'all') return '';
+  const out = [];
+  try {
+    const note = dayCostNote(month, day);
+    if (note) out.push(note);
+    else if (!Object.keys(readValues()).length && dayCosts(month, day, {}).rows.some((r) => r.gap !== null)) out.push(worthAsk());
+    for (const x of realityChecks(month, day, earlierOf(month))) out.push(realityMarkup(x.check, { fnName: x.fn.name }));
+  } catch { /* a line that can't be worked out is left off */ }
+  return out.join('');
+}
+
 /* ---------- KPI cards ---------- */
+
+/**
+ * A plant's own board: the page is drawn from the board's setup (its functions and measures, by
+ * their own names). The fixed cards and tiles below name the workbook's measures (a monthly
+ * injury rate, scrap by area), which another plant doesn't have.
+ */
+const ownBoard = (month) => Boolean(month.pilot);
+const fnIcon = (fn) => DEPT_ICON[fn.id] ?? 'board';
+
+/** One card per function: its main measure for the day, under the name the plant gave it. */
+const ownCards = (month) => month.functions.map((fn) => ({ fn: fn.id, kind: 'day', label: plainLabel(fn.kpiDaily), icon: fnIcon(fn), own: true }));
+
+/** Cards per row: one row up to 8; more functions share two or more even rows. */
+const cardsPerRow = (n) => (n <= 8 ? Math.max(1, n) : Math.ceil(n / Math.ceil(n / 8)));
 
 const KPI_CARDS = [
   { fn: 'safety', kind: 'day', label: 'Safety & EHS incidents', icon: 'shield' },
@@ -196,7 +230,7 @@ function kpiCard(month, day, area, spec) {
   const m = measure(month, fn, day, spec.kind, area);
   const t = glossaryTerm(month, m.kpi);
   const v = valueBlock(m, { card: true });
-  const label = shownLabel(fn, spec.kind, spec.label);
+  const label = spec.own ? spec.label : shownLabel(fn, spec.kind, spec.label);
   return `
     <article class="kcard" data-status="${m.status}" data-fn="${esc(fn.id)}" data-kpi="${esc(spec.label)}">
       <div class="kc-head">
@@ -326,13 +360,14 @@ function offNote(fs) {
 /** A function's dot in the Plant total or Month so far column. */
 function fnCell(month, fn, day, kind) {
   const fs = fnStatus(month, fn, day, kind);
-  const label = fnLabel(kind === 'month' ? 'Month so far' : 'Plant total', fn, fs);
+  const label = fnLabel(kind === 'month' ? 'Month so far' : ownBoard(month) ? dayHeading(month, day) : 'Plant total', fn, fs);
   return `<td class="mcell mcell--${kind === 'month' ? 'month' : 'plant'}"><span class="mcell-in" role="img" aria-label="${esc(label)}" data-tip="${esc(label)}">${mdot(fs.status)}</span>${offNote(fs)}</td>`;
 }
 
 function matrixRow(month, day, area, fn, gapCell = null) {
   // gapCell: no area numbers today. The one line sits in a row of its own above the functions
   // (areaGapRow), spanning every row; the function rows skip the column.
+  // A plant's own board has no area columns at all (gapCell '').
   const cells = gapCell !== null ? gapCell : !tracksAreas(fn)
     ? `<td class="mcell mcell--untracked" colspan="${AREA_COLS.length}"><span class="mcell-none">Not tracked<span class="sr-only"> by area for ${esc(fn.name)}</span></span></td>`
     : AREA_COLS.map((a) => {
@@ -355,6 +390,7 @@ function matrixRow(month, day, area, fn, gapCell = null) {
  * cells are empty, back to "Status by production area" when every one is in.
  */
 export function areaNote(month, day) {
+  if (ownBoard(month)) return 'Status for the day and the month so far';
   // Functions added in Board setup have no areas, so they never make areas look missing.
   const byArea = month.functions.filter(tracksAreas);
   const missing = byArea.some((fn) => AREA_COLS.some((a) => dayStatus(month, fn, day, a).status === NOT_ENTERED));
@@ -371,10 +407,11 @@ export function areaNote(month, day) {
 }
 
 function matrixPanel(month, day, area) {
-  const gap = noAreasToday(month, day);
+  const own = ownBoard(month);
+  const gap = !own && noAreasToday(month, day);
   const present = new Set();
   for (const fn of month.functions) {
-    if (tracksAreas(fn) && !gap) for (const a of AREA_COLS) present.add(dayStatus(month, fn, day, a).status);
+    if (tracksAreas(fn) && !gap && !own) for (const a of AREA_COLS) present.add(dayStatus(month, fn, day, a).status);
     present.add(fnStatus(month, fn, day, 'day').status);
     present.add(fnStatus(month, fn, day, 'month').status);
   }
@@ -391,15 +428,15 @@ function matrixPanel(month, day, area) {
       </header>
       <div class="mx-scroll">
         <table class="mx">
-          <caption class="sr-only">Status for ${esc(formatDayMedium(month, day))} by function and production area, with the plant total and the month so far.</caption>
+          <caption class="sr-only">${own ? `Status for ${esc(formatDayMedium(month, day))} by function, with the month so far.` : `Status for ${esc(formatDayMedium(month, day))} by function and production area, with the plant total and the month so far.`}</caption>
           <thead><tr>
             <th scope="col">Function</th><th scope="col" class="mx-owner">Owner</th>
-            ${gap ? '<th scope="col" class="mx-areas-gap-head">By area</th>' : AREA_COLS.map((a) => `<th scope="col" class="mx-st${area === a ? ' is-area' : ''}">${a === 'compounding'
+            ${own ? '' : gap ? '<th scope="col" class="mx-areas-gap-head">By area</th>' : AREA_COLS.map((a) => `<th scope="col" class="mx-st${area === a ? ' is-area' : ''}">${a === 'compounding'
     ? '<span class="col-full">Compounding</span><span class="col-abbr" aria-hidden="true">Comp.</span><span class="sr-only col-abbr-sr">Compounding</span>'
     : esc(areaName(a))}</th>`).join('')}
-            <th scope="col" class="mx-st mx-wrap">Plant total</th><th scope="col" class="mx-st mx-wrap">Month so far</th>
+            <th scope="col" class="mx-st mx-wrap">${own ? esc(dayHeading(month, day)) : 'Plant total'}</th><th scope="col" class="mx-st mx-wrap">Month so far</th>
           </tr></thead>
-          <tbody>${gap ? areaGapRow(month, day) : ''}${month.functions.map((fn) => matrixRow(month, day, area, fn, gap ? '' : null)).join('')}</tbody>
+          <tbody>${gap ? areaGapRow(month, day) : ''}${month.functions.map((fn) => matrixRow(month, day, area, fn, gap || own ? '' : null)).join('')}</tbody>
         </table>
       </div>
     </section>`;
@@ -505,7 +542,34 @@ function scrapTile(month, day, area) {
   });
 }
 
+/**
+ * A plant's own board: every measure's month so far, in the board's order. The tag says how the
+ * month is counted (Board setup: adds up the days, or averages them), so 4,200 is never read as a total.
+ */
+function monthTiles(month, day) {
+  return month.functions.flatMap((fn) => kpiRowsFor(fn).map((row) => {
+    const s = monthStatus(month, row, day);
+    const kpi = row.kpiMonthly ?? row.kpiDaily;
+    const m = { ...s, kpi, when: `${fn.name} · ${row.rollup === 'total' ? 'Total this month' : 'Average this month'}` };
+    const v = valueBlock(m, { style: 'of' });
+    return tile({ month, day, fn, label: plainLabel(kpi), iconName: fnIcon(fn), body: v.html, status: m.status, kpi, when: m.when, showStatus: !v.inline });
+  })).join('');
+}
+
+function ownTrendsPanel(month, day) {
+  return `
+    <section class="panel panel--trends" aria-labelledby="tr-title">
+      <header class="panel-head">
+        <span class="panel-icon">${icon('barChart')}</span>
+        <div class="panel-titles"><h2 class="panel-title" id="tr-title">Month so far</h2></div>
+        <p class="panel-aside">Every measure, through ${esc(formatDayMedium(month, day))}</p>
+      </header>
+      <div class="tiles">${monthTiles(month, day)}</div>
+    </section>`;
+}
+
 function trendsPanel(month, day, area) {
+  if (ownBoard(month)) return ownTrendsPanel(month, day);
   const tiles = [
     bufferTile(month, day, area),
     scrapTile(month, day, area),
@@ -848,6 +912,11 @@ export function renderHome(month, day, area) {
   // This week so far, one line under the day's answer, linking to the Weekly review.
   const weekLine = document.querySelector('[data-home-week]');
   if (weekLine) weekLine.innerHTML = none ? '' : weekLineMarkup(month, day);
+  const worthBox = document.querySelector('[data-home-worth]');
+  if (worthBox) {
+    worthBox.innerHTML = none ? '' : worthMarkup(month, day, area);
+    worthBox.hidden = !worthBox.innerHTML;
+  }
   const label = document.querySelector('[data-home-date]');
   label.innerHTML = periodDateMarkup(formatDayLong(month, day));
   label.setAttribute('datetime', isoForDay(month, day));
@@ -872,10 +941,10 @@ export function renderHome(month, day, area) {
 
   // An unseen h2 keeps the outline whole: page h1, then this group's h2, then each card's h3.
   // Cards for functions hidden in Board setup are skipped; the row keeps one column per card.
-  const cards = KPI_CARDS.map((c) => kpiCard(month, day, area, c)).filter(Boolean);
+  const cards = (ownBoard(month) ? ownCards(month) : KPI_CARDS).map((c) => kpiCard(month, day, area, c)).filter(Boolean);
   const kpis = document.querySelector('[data-kpis]');
   kpis.innerHTML = `<h2 class="sr-only">Key numbers</h2>${cards.join('')}`;
-  kpis.style.setProperty('--kpi-n', String(Math.max(1, cards.length)));
+  kpis.style.setProperty('--kpi-n', String(cardsPerRow(cards.length)));
   kpis.hidden = cards.length === 0;
   fitKpiCards(kpis);
   kpiObserver?.observe(kpis);

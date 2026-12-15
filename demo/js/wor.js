@@ -10,26 +10,30 @@
 // Numbers come from js/weekly.js (pure); what this page saves lives in store.js (dor.weekly.v1).
 
 import {
-  getOrg, kpiRowsFor, isoForDay, anyFunctionById, readWeekly, editWeekly, weekSaved, dateBounds, dayFromIso,
-} from './store.js?v=20261123-135808';
-import { ON, OFF, NOT_ENTERED, NO_GOAL, statusWord, monthStatus, isProductionDay } from './status.js?v=20261123-135808';
+  getOrg, kpiRowsFor, isoForDay, anyFunctionById, readWeekly, editWeekly, weekSaved, dateBounds, dayFromIso, readValues, earlierOf, earlierMonth,
+} from './store.js?v=20261215-140707';
+import { ON, OFF, NOT_ENTERED, NO_GOAL, statusWord, monthStatus, isProductionDay } from './status.js?v=20261215-140707';
 import {
-  weeksOf, weekForDay, weeklyResult, repeatGap, functionWeek, weeklyPair, ruleFor, RULES, CALC_VERSION, calcWords,
+  weeksOf, weekForDay, weeklyResult, repeatGap, functionWeek, weeklyPair, RULES, CALC_VERSION, calcWords,
   EXCLUDED_WORDS, keyOf, lastProductionDay, addDays, plainNumber, isoTime,
-} from './weekly.js?v=20261123-135808';
-import { plainLabel, formatValue, goalSign, parseInput, formatEnteredAt, formatStamp, glossaryTerm, formatPair } from './format.js?v=20261123-135808';
-import { esc, statusMarkup, glyphMarkup, termButton, GLYPH } from './ui.js?v=20261123-135808';
-import { icon, DEPT_ICON } from './icons.js?v=20261123-135808';
-import { avatarMarkup, dueText, ACTION_WORD, responseFor, dailyWords, lapsedMarkup, lapsedWords, plantName, fitClampedText } from './board.js?v=20261123-135808';
-import { listActions, escalateAction, addAction, linkCandidates, linkActionDay, nextProductionDayIso } from './actions.js?v=20261123-135808';
+  wholeWeekResult, weightRowFor, boardRule, boardRuleName,
+} from './weekly.js?v=20261215-140707';
+import { plainLabel, formatValue, goalSign, parseInput, formatEnteredAt, formatStamp, glossaryTerm, formatPair } from './format.js?v=20261215-140707';
+import { esc, statusMarkup, glyphMarkup, termButton, GLYPH } from './ui.js?v=20261215-140707';
+import { icon, DEPT_ICON } from './icons.js?v=20261215-140707';
+import { avatarMarkup, dueText, ACTION_WORD, responseFor, dailyWords, lapsedMarkup, lapsedWords, plantName, fitClampedText } from './board.js?v=20261215-140707';
+import { listActions, escalateAction, addAction, linkCandidates, linkActionDay, nextProductionDayIso } from './actions.js?v=20261215-140707';
 import {
   isOpenAction, isVerifiedAction, isOverdueAction, openOnDay, agingWords, actionStateMarkup,
-} from './action-state.js?v=20261123-135808';
-import { listMinutes } from './recorder.js?v=20261123-135808';
-import { pageHref, setNavState } from './shell.js?v=20261123-135808';
-import { fitSheetHead } from './detail.js?v=20261123-135808';
-import { getIdentity } from './identity.js?v=20261123-135808';
-import * as cloud from './cloud.js?v=20261123-135808';
+} from './action-state.js?v=20261215-140707';
+import { listMinutes } from './recorder.js?v=20261215-140707';
+import { pageHref, setNavState } from './shell.js?v=20261215-140707';
+import { fitSheetHead } from './detail.js?v=20261215-140707';
+import { getIdentity } from './identity.js?v=20261215-140707';
+import * as cloud from './cloud.js?v=20261215-140707';
+import { weekCosts, costFor, moneyWords, moneyInline } from './value.js?v=20261215-140707';
+import { realityChecks, realityMarkup } from './reality.js?v=20261215-140707';
+import { worthAsk } from './worth.js?v=20261215-140707';
 
 // Demo copy says where things are kept; on a board they're on the server, so the words drop it.
 const ON_DEVICE = cloud.BOARD ? '' : ' on this device';
@@ -135,18 +139,76 @@ export function worDay(month, weekKey, day) {
   return { day: look, week: asked, badWeek: false, ...snap };
 }
 
-/** The KPI that weights the weighted rule: Operations' parts produced (hidden in Board setup or not). */
-const weightRowOf = (month) => anyFunctionById(month, 'operations');
+/** The KPI that weights the weighted rule (weekly.js weightRowFor), or null when the board has none. */
+const weightRowOf = (month) => weightRowFor(month);
 
 /** One KPI's result for a week, with this device's saved input for it. */
 function resultFor(month, doc, row, week, asOfDay, rule) {
   return weeklyResult(month, row, week, {
     asOfDay,
-    rule,
+    rule: rule ?? boardRule(month, row),
     input: weekSaved(doc, week.key).inputs[keyOf(row)] ?? null,
     weightRow: weightRowOf(month),
     today: todayIso(),
   });
+}
+
+/* ---------- The weeks before this month's (a plant's own board) ---------- */
+
+/** The month before, with its weeks, back to the board's first day; null in the demo (one month of data). */
+function monthBefore(month) {
+  const prev = earlierMonth(month);
+  if (!prev) return null;
+  const weeks = weeksFor(prev);
+  return weeks.length ? { month: prev, weeks } : null;
+}
+
+/** The same KPI row in another month of the board. */
+function rowIn(month, row) {
+  const fn = month.functions.find((f) => f.id === (row.fnId ?? row.id)) ?? null;
+  return fn ? kpiRowsFor(fn).find((r) => keyOf(r) === keyOf(row)) ?? null : null;
+}
+
+/**
+ * A KPI's weeks in order, ending with the week on screen: [{ week, res, parts }] oldest first. It runs
+ * back through the month before, so the last 4 weeks, last week's count and the repeat gap don't stop
+ * at the first of the month. A week that crosses the two months counts once, as a whole week; when it
+ * is the week on screen, the page shows its part in this month and the other part is not a week before.
+ *   parts = what each result was worked out from (1 part, or 2 for a week joined across months)
+ */
+function chainFor(month, doc, row, rule, weeks, idx, history, before) {
+  const own = weeks.slice(0, idx + 1).map((w, i) => ({ week: w, res: history[i], parts: [{ month, row, week: w, weightRow: weightRowOf(month) }] }));
+  const pRow = before ? rowIn(before.month, row) : null;
+  if (!pRow) return own;
+  const last = before.weeks[before.weeks.length - 1];
+  const split = Boolean(last && weeks[0] && last.key === weeks[0].key);
+  const past = before.weeks.slice(0, split ? -1 : undefined).map((w) => ({
+    week: w, res: resultFor(before.month, doc, pRow, w, Infinity, rule), parts: [{ month: before.month, row: pRow, week: w, weightRow: weightRowOf(before.month) }],
+  }));
+  if (split && idx > 0) {
+    const parts = [{ month: before.month, row: pRow, week: last, weightRow: weightRowOf(before.month) }, own[0].parts[0]];
+    own[0] = { week: { ...weeks[0], whole: true }, res: wholeResult(doc, parts, rule), parts };
+  }
+  return [...past, ...own];
+}
+
+/** A week joined across two months, with its saved input. posInWeek: count through that weekday only. */
+function wholeResult(doc, parts, rule, posInWeek = null) {
+  const last = parts[parts.length - 1];
+  return wholeWeekResult(parts, {
+    rule,
+    input: weekSaved(doc, last.week.key).inputs[keyOf(last.row)] ?? null,
+    today: todayIso(),
+    asOfIndex: posInWeek,
+  });
+}
+
+/** One link of a chain through a weekday of its week (0 = the week's first day), or null when it has no day by then. */
+function linkThrough(doc, link, rule, pos) {
+  if (link.parts.length > 1) return wholeResult(doc, link.parts, rule, pos);
+  const part = link.parts[0];
+  const day = part.week.days.slice(0, pos + 1).filter((d) => d.day !== null).pop()?.day ?? null;
+  return day === null ? null : resultFor(part.month, doc, part.row, part.week, day, rule);
 }
 
 /** Today on this device's clock ('YYYY-MM-DD'): an override's approval runs until its expiry date. */
@@ -247,14 +309,17 @@ function buildModel(month, day, want = new URLSearchParams(location.search).get(
 
   // The week's board days through the day it looks from: the days the response rule and the daily words read.
   const weekDays = week.days.filter((d) => d.day !== null && d.day <= asOfDay).map((d) => d.day);
+  const before = monthBefore(month);
   const fns = month.functions.map((fn) => {
     const rows = kpiRowsFor(fn).map((row) => {
-      const rule = ruleFor(row);
+      const rule = boardRule(month, row);
       const history = weeks.slice(0, idx + 1).map((w, i) => resultFor(month, doc, row, w, i === idx ? asOfDay : Infinity, rule));
       const result = history[history.length - 1];
+      // The same weeks, reaching back through the month before (a plant's own board).
+      const chain = chainFor(month, doc, row, rule, weeks, idx, history, before);
       // board.js responseFor: the same rule as the DOR board, over the week's days.
       const response = responseFor(month, fn, row, weekDays);
-      return { row, key: keyOf(row), rule, result, history, gap: repeatGap(history), acts: response.assigned, response, needs: result.status === OFF && !response.has };
+      return { row, key: keyOf(row), rule, result, history, chain, gap: repeatGap(chain.map((c) => c.res)), acts: response.assigned, response, needs: result.status === OFF && !response.has };
     });
     return {
       fn, rows, status: functionWeek(rows.map((r) => r.result)), commentary: saved.commentary[fn.id] ?? null,
@@ -272,6 +337,24 @@ function buildModel(month, day, want = new URLSearchParams(location.search).get(
   m.summary = summaryOf(m);
   m.readiness = readinessOf(m);
   return m;
+}
+
+/* ---------- What the week cost, and the goal reality check ---------- */
+
+const weekExtras = new WeakMap();
+/**
+ * For a week's model: its costs at the values typed on this device (js/value.js), and every goal
+ * reality check as of the day it looks from (js/reality.js). Worked out once for each model.
+ * -> { values, costs: { rows, total }, reality: [{ fn, row, check }] }
+ */
+export function weekWorth(m) {
+  if (!weekExtras.has(m)) {
+    const values = readValues();
+    let reality = [];
+    try { reality = realityChecks(m.month, m.asOfDay, earlierOf(m.month)); } catch { reality = []; }
+    weekExtras.set(m, { values, costs: weekCosts(m, values), reality });
+  }
+  return weekExtras.get(m);
 }
 
 /* ---------- The week in one sentence ---------- */
@@ -331,16 +414,14 @@ function weekTrend(m, onNow) {
   const pos = m.week.days.findIndex((d) => d.day === m.asOfDay);
   const partial = m.week.days.some((d) => d.day !== null && d.day > m.asOfDay && isProductionDay(m.month, d.day) !== false);
   const through = partial && pos >= 0 ? F_WEEKDAY.format(utc(m.week.days[pos].iso)) : null;
-  const i = m.idx - 1;
-  if (i < 0) return { prevOn: null, words: '', through };
+  // Last week: the link before this one in each KPI's chain (it reaches into the month before on a plant's board).
+  const prevOf = (r) => r.chain[r.chain.length - 2] ?? null;
+  if (!m.fns.some((f) => f.rows.some((r) => prevOf(r)))) return { prevOn: null, words: '', through };
   const n = m.fns.length;
-  const prev = m.weeks[i];
-  // Last week's same weekday (or the last day of it this month has, at the month's edge).
-  const prevDay = through ? prev.days.slice(0, pos + 1).filter((d) => d.day !== null).pop()?.day ?? null : null;
-  if (through && prevDay === null) return { prevOn: null, words: '', through };
-  const prevOn = through
-    ? m.fns.filter((f) => functionWeek(f.rows.map((r) => resultFor(m.month, m.doc, r.row, prev, prevDay, r.rule))) === ON).length
-    : m.fns.filter((f) => functionWeek(f.rows.map((r) => r.history[i]).filter(Boolean)) === ON).length;
+  // Through the same weekday last week (or the last day of it the board has, at its first day's edge).
+  const upTo = (r) => { const link = prevOf(r); return link ? (through ? linkThrough(m.doc, link, r.rule, pos) : link.res) : null; };
+  if (through && !m.fns.some((f) => f.rows.some((r) => upTo(r)))) return { prevOn: null, words: '', through };
+  const prevOn = m.fns.filter((f) => functionWeek(f.rows.map(upTo).filter(Boolean)) === ON).length;
   const tail = through ? ` through ${through}` : '';
   const words = prevOn < onNow ? `up from ${prevOn} of ${n} last week${tail}`
     : prevOn > onNow ? `down from ${prevOn} of ${n} last week${tail}` : `the same as last week${tail}`;
@@ -492,6 +573,8 @@ function weekBlock(m, entry, { label = 'This week', calc = true, compact = false
     tags.push(`Override expired ${dayShortAny(r.overrideExpired.expires)}`);
   }
   const status = r.goalVaries ? NO_GOAL : r.status;
+  const cost = costFor(weekWorth(m).costs, entry.key);
+  const costLine = cost === null ? '' : `<p class="cost-line" data-cost>${esc(moneyWords(cost))} lost</p>`;
   const button = calc
     ? `<button class="btn--text wk-calc" type="button" data-calc="${esc(entry.key)}">View calculation<span class="sr-only"> for ${esc(plainLabel(kpi))}</span></button>`
     : '';
@@ -499,6 +582,7 @@ function weekBlock(m, entry, { label = 'This week', calc = true, compact = false
       <p class="v2-label">${esc(label)}</p>
       ${statusMarkup(status, { kpi, extra: 'block-status', word })}
       ${body}
+      ${costLine}
       ${tags.map((t) => `<p class="wk-tag">${esc(t)}</p>`).join('')}
       ${button}
     </div>`;
@@ -527,14 +611,16 @@ function daysCell(m, entry) {
   return `<ol class="wk-days" aria-label="Days on track">${marks}</ol><p class="mini-caption wk-days-cap">${caption}</p>`;
 }
 
+/** A KPI's last 4 weeks ending with the one on screen: [{ week, res } or null], oldest first. */
+export function lastFour(entry) {
+  const tail = entry.chain.slice(-4);
+  return [...Array(4 - tail.length).fill(null), ...tail];
+}
+
 /** The last 4 weeks: each week's result (status glyph) against its goal (a dashed tick). */
 function fourWeeks(m, entry) {
   const kpi = entry.row.kpiDaily;
-  const slots = [];
-  for (let i = 0; i < 4; i += 1) {
-    const wi = m.idx - 3 + i;
-    slots.push(wi >= 0 ? { week: m.weeks[wi], res: entry.history[wi] } : null);
-  }
+  const slots = lastFour(entry);
   const vals = [];
   for (const s of slots) {
     if (!s) continue;
@@ -589,6 +675,12 @@ function fourWeeks(m, entry) {
       <ol class="w4-axis" aria-hidden="true">${axis}</ol>
     </div>
     <p class="mini-caption">${judged.length ? `<span class="nowrap">On track ${onCount} of ${judged.length} ${judged.length === 1 ? 'week' : 'weeks'}</span>` : 'Not judged yet'}${slots[0] ? '' : `&nbsp;· <span class="nowrap">no data before ${esc(dayShort(m.weeks[0].start))}</span>`}</p>`;
+}
+
+/** The goal reality check for a KPI, under its repeat gap (the first sentence; the summary above says it in full). */
+function realityCell(m, entry) {
+  const hit = weekWorth(m).reality.find((x) => x.row.id === entry.row.id);
+  return hit ? realityMarkup(hit.check, { brief: true }).replace('class="reality"', 'class="reality wk-reality"') : '';
 }
 
 function gapCell(entry) {
@@ -665,12 +757,26 @@ function nameWithTerm(month, kpi) {
   return `${words.length ? `${esc(words.join(' '))} ` : ''}<span class="nowrap">${esc(last)}${termButton(t.term, t.definition, t.name)}</span>`;
 }
 
+/** What weights the weighted rule on this board, in words: { label: 'Cases packed', short: 'cases packed', fn: 'Production' }. */
+function weightWords(month) {
+  const w = weightRowOf(month);
+  const label = w ? plainLabel(w.kpiDaily) : 'Parts produced';
+  return { label, short: /^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label, fn: w?.name ?? 'Operations' };
+}
+
+/** A rule's caveat. The workbook's stand-in note is about scrap and parts; another plant's measure gets plain words. */
+function ruleNote(month, rule) {
+  if (rule === 'weighted' && month?.pilot && !/^parts produced$/i.test(weightWords(month).label)) return `A day with more ${weightWords(month).short} counts for more`;
+  return RULES[rule]?.note ?? '';
+}
+
 /** The rule's name. Its caveat ("Proposed rule", a stand-in) lives in View calculation; a small ⓘ says there's more there. */
-function ruleLine(rule) {
+function ruleLine(rule, month = null) {
   const r = RULES[rule];
-  if (!r.note) return `<p class="wk-rule"><span class="wk-rule-name">${esc(r.name)}</span></p>`;
+  const name = boardRuleName(month, rule);
+  if (!r.note) return `<p class="wk-rule"><span class="wk-rule-name">${esc(name)}</span></p>`;
   // The cue travels with the name's last word ("production day ⓘ"), never alone on a line.
-  const words = r.name.split(' ');
+  const words = name.split(' ');
   const lastWord = words.pop();
   return `<p class="wk-rule"><span class="wk-rule-name">${words.length ? `${esc(words.join(' '))} ` : ''}<span class="nowrap">${esc(lastWord)}<svg class="icon wk-rule-cue" aria-hidden="true" focusable="false"><use href="#g-info"></use></svg></span></span><span class="sr-only"> (View calculation has a note on this rule)</span></p>`;
 }
@@ -689,7 +795,22 @@ function summaryMarkup(m) {
       <p class="wk-eyebrow">${esc(weekLabel(m.week))} · Plant total</p>
       <h2 class="wk-lead" id="wk-lead">${esc(s.lead)}</h2>
       ${lines ? `<ul class="wk-lines">${lines}</ul>` : ''}
+      ${worthLines(m)}
+      <p class="wk-sum-tools"><button class="btn btn--secondary" type="button" data-open-summary>Weekly summary</button></p>
     </section>`;
+}
+
+/** Under the week's lines: what its off-goal results cost (or the quiet way to put a value on them), then any goal reality check. */
+function worthLines(m) {
+  const w = weekWorth(m);
+  const out = [];
+  if (w.costs.total !== null) {
+    out.push(`<p class="cost-note" data-cost-week>Off-goal results cost <strong>${esc(moneyInline(w.costs.total))}</strong> this week at your values. <button class="btn--text" type="button" data-open-worth>Change values</button></p>`);
+  } else if (!Object.keys(w.values).length && w.costs.rows.some((r) => r.gap !== null)) {
+    out.push(worthAsk());
+  }
+  for (const x of w.reality) out.push(realityMarkup(x.check, { fnName: x.fn.name }));
+  return out.length ? `<div class="wk-worth">${out.join('')}</div>` : '';
 }
 
 /** "5 exceptions" / "no exceptions"; "1 note" / "2 notes" (a note: append-only, with its author and reason). */
@@ -767,13 +888,13 @@ function rowCells(m, f, entry, r, lastRow = false) {
       <div class="v2cell wk-kpi">
         <p class="v2-label">Measure and weekly rule</p>
         <p class="kpi-name">${nameWithTerm(m.month, kpi)}</p>
-        ${ruleLine(entry.rule)}
+        ${ruleLine(entry.rule, m.month)}
       </div>
       ${weekBlock(m, entry)}
       <div class="v2cell wk-dayscell"><p class="v2-label">Days on track</p>${daysCell(m, entry)}</div>
       ${lastRow ? expandButton(f).replace('aria-expanded="false"', `aria-expanded="${openGroups.has(f.fn.id)}"`) : ''}
       <div class="v2cell wk-trend"><p class="v2-label">Last 4 weeks</p>${fourWeeks(m, entry)}</div>
-      <div class="v2cell wk-gapcell${entry.gap.level === 'streak' || entry.gap.level === 'all' ? ' v2cell--needs' : ''}"><p class="v2-label">Repeat gap</p>${gapCell(entry)}</div>
+      <div class="v2cell wk-gapcell${entry.gap.level === 'streak' || entry.gap.level === 'all' ? ' v2cell--needs' : ''}"><p class="v2-label">Repeat gap</p>${gapCell(entry)}${realityCell(m, entry)}</div>
       ${lastRow ? `<div class="v2cell wk-commentcell" id="wk-${esc(f.fn.id)}-comment"><p class="v2-label">Commentary</p>${commentCell(m, f)}</div>` : ''}
       <div class="v2cell wk-action${entry.needs ? ' v2cell--needs' : ''}"><p class="v2-label">Action</p>${actionCellWeek(m, f, entry)}</div>
     </div>`;
@@ -907,7 +1028,7 @@ function functionsMarkup(m) {
           </a></li>`;
       }).join('');
       return `<div class="wf-kpi">
-          <h4 class="wf-kpi-name">${esc(plainLabel(kpi))}<span class="wf-kpi-rule"> · ${esc(RULES[e.rule].name)}</span></h4>
+          <h4 class="wf-kpi-name">${esc(plainLabel(kpi))}<span class="wf-kpi-rule"> · ${esc(boardRuleName(m.month, e.rule))}</span></h4>
           <div class="wf-kpi-body">
             <ol class="wf-days" aria-label="${esc(`${plainLabel(kpi)}, day by day`)}">${days}</ol>
             ${weekBlock(m, e, { compact: true })}
@@ -1755,7 +1876,7 @@ function recordCsv(rec) {
     ...COMMENT_FIELDS.map(([, label]) => label)];
   const kept = rec.commentary ?? {};
   const rows = rec.results.map((x) => [
-    snapshotLabel(rec), rec.weekStart, rec.id, replacementOf(readWeekly(), rec) ? `Replaced by v${replacementOf(readWeekly(), rec).version}` : rec.state === 'finalized' ? 'Finalized' : 'Draft', rec.version, x.fnName, x.owner, x.kpiName, RULES[x.rule]?.name ?? x.rule,
+    snapshotLabel(rec), rec.weekStart, rec.id, replacementOf(readWeekly(), rec) ? `Replaced by v${replacementOf(readWeekly(), rec).version}` : rec.state === 'finalized' ? 'Finalized' : 'Draft', rec.version, x.fnName, x.owner, x.kpiName, boardRuleName(last?.month, x.rule) || x.rule,
     csvNumber(x.effective, x.unit) || 'Not entered', x.goalVaries ? 'Varies' : csvNumber(x.goal, x.unit), STATUS_CSV(x),
     x.provisional ? 'Yes' : '', x.expected, x.received, x.met, x.missed, x.overridden ? 'Yes' : '', csvNumber(x.raw, x.unit), x.gap, calcWords(rec.calcVersion),
     ...COMMENT_FIELDS.map(([k]) => kept[x.fnId]?.[k] ?? ''),
@@ -1806,6 +1927,7 @@ function dayRowsTable(m, e) {
   const r = e.result;
   const kpi = e.row.kpiDaily;
   const weighted = r.rule === 'weighted';
+  const ww = weightWords(m.month);
   const shown = r.days.filter((d) => d.day !== null && (d.production || d.used));
   if (!shown.length) return '<p class="wc-empty">No days to show.</p>';
   const rows = shown.map((d) => {
@@ -1819,14 +1941,14 @@ function dayRowsTable(m, e) {
         <th scope="row"><a href="${esc(dorDayHref(m, d.day, e.row.id))}">${esc(dayMed(d.iso))}</a></th>
         <td class="num" data-label="Number">${esc(pair.actual ?? 'Not entered')}</td>
         <td class="num" data-label="Goal">${esc(formatPair(null, d.goal, kpi).goal ?? 'No goal set')}</td>
-        ${weighted ? `<td class="num" data-label="Parts produced">${esc(isNum(d.weight) ? plainNumber(d.weight) : 'Not entered')}</td><td class="num" data-label="× parts">${d.used ? esc(plainNumber(d.actual * d.weight, 2)) : '<span aria-hidden="true">–</span>'}</td>` : ''}
+        ${weighted ? `<td class="num" data-label="${esc(ww.label)}">${esc(isNum(d.weight) ? plainNumber(d.weight) : 'Not entered')}</td><td class="num" data-label="× ${esc(ww.short)}">${d.used ? esc(plainNumber(d.actual * d.weight, 2)) : '<span aria-hidden="true">–</span>'}</td>` : ''}
         <td data-label="On the day">${st ? statusMarkup(st, { tag: 'span', kpi }) : '<span class="status status--not-tracked">Not reached yet</span>'}</td>
         <td data-label="In the week">${esc(counted)}</td>
       </tr>`;
   }).join('');
   return `<div class="table-wrap"><table class="data-table wc-table">
       <caption class="sr-only">${esc(plainLabel(kpi))}, day by day this week</caption>
-      <thead><tr><th scope="col">Day</th><th scope="col" class="num">Number</th><th scope="col" class="num">Goal</th>${weighted ? `<th scope="col" class="num">Parts produced (weight)</th><th scope="col" class="num">${esc(plainLabel(kpi))} × parts</th>` : ''}<th scope="col">On the day</th><th scope="col">In the week</th></tr></thead>
+      <thead><tr><th scope="col">Day</th><th scope="col" class="num">Number</th><th scope="col" class="num">Goal</th>${weighted ? `<th scope="col" class="num">${esc(ww.label)} (weight)</th><th scope="col" class="num">${esc(plainLabel(kpi))} × ${esc(ww.short)}</th>` : ''}<th scope="col">On the day</th><th scope="col">In the week</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>`;
 }
@@ -1854,7 +1976,8 @@ function formulaWords(e) {
       <p>${goalWord ? esc(goalWord) : `The goal is the day goal, the same every day this week: <strong>${esc(formatValue(r.goal, kpi.unit))}</strong>.`}</p>`;
   }
   if (r.rule === 'weighted') {
-    return `<p>Each day's ${esc(plainLabel(kpi))} times that day's parts produced (Operations), added up, divided by the week's parts produced: ${esc(plainNumber(r.num, 2))} ÷ ${esc(plainNumber(r.den))} = <strong>${esc(fmt(r.raw))}</strong>. A day with more parts counts for more, so this is not the average of the daily percents.</p>
+    const ww = weightWords(last?.month);
+    return `<p>Each day's ${esc(plainLabel(kpi))} times that day's ${esc(ww.short)} (${esc(ww.fn)}), added up, divided by the week's ${esc(ww.short)}: ${esc(plainNumber(r.num, 2))} ÷ ${esc(plainNumber(r.den))} = <strong>${esc(fmt(r.raw))}</strong>. A day with more ${esc(ww.short)} counts for more, so this is not the average of the daily percents.</p>
       <p>${goalWord ? esc(goalWord) : `The goal is the day goal, the same every day this week: <strong>${esc(formatValue(r.goal, kpi.unit))}</strong>.`}</p>`;
   }
   if (r.rule === 'latest') {
@@ -1963,8 +2086,8 @@ function calcBody(m, e) {
       ${weekBlock(m, e, { label: 'This week', calc: false })}
     </div>
     <section class="sheet-section" aria-labelledby="wc-rule"><h3 class="section-title" id="wc-rule">Rule</h3>
-      <p class="wc-rule-line"><strong>${esc(rule.name)}</strong> · ${esc(CALC_VERSION)}</p>
-      ${rule.note ? `<p class="wc-rule-note">${esc(rule.note)}</p>` : ''}
+      <p class="wc-rule-line"><strong>${esc(boardRuleName(m.month, r.rule))}</strong> · ${esc(CALC_VERSION)}</p>
+      ${ruleNote(m.month, r.rule) ? `<p class="wc-rule-note">${esc(ruleNote(m.month, r.rule))}</p>` : ''}
       ${e.measure || r.rule === 'weekly-only' ? '' : '<p class="wc-rule-note">Board setup can pick another weekly rule for this KPI.</p>'}
     </section>
     <section class="sheet-section" aria-labelledby="wc-how"><h3 class="section-title" id="wc-how">How it's worked out</h3>${formulaWords(e)}</section>

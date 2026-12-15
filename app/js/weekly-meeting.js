@@ -12,20 +12,22 @@
 
 import {
   weekModel, actionSets, previousRecord, latestDraft, COMMENT_FIELDS, hasCommentary, resultWord, goalChangedWords,
-  addDecision, addEscalation, readDecisionDraft, writeDecisionDraft, weekLabel,
-} from './wor.js?v=20261123-135808';
-import { isoForDay } from './store.js?v=20261123-135808';
-import { weeklyPair, RULES, addDays } from './weekly.js?v=20261123-135808';
-import { listActions } from './actions.js?v=20261123-135808';
+  addDecision, addEscalation, readDecisionDraft, writeDecisionDraft, weekLabel, weekWorth, lastFour,
+} from './wor.js?v=20261215-140707';
+import { costFor, moneyWords } from './value.js?v=20261215-140707';
+import { realityMarkup } from './reality.js?v=20261215-140707';
+import { isoForDay } from './store.js?v=20261215-140707';
+import { weeklyPair, boardRuleName, addDays } from './weekly.js?v=20261215-140707';
+import { listActions } from './actions.js?v=20261215-140707';
 import {
   isOpenAction, isOverdueAction, isEscalatedAction, isVerifiedAction, agingWords, actionStateMarkup,
-} from './action-state.js?v=20261123-135808';
-import { ON, OFF, NO_GOAL, statusWord } from './status.js?v=20261123-135808';
-import { plainLabel } from './format.js?v=20261123-135808';
-import { esc, statusMarkup, glyphMarkup, GLYPH } from './ui.js?v=20261123-135808';
-import { recorderReady, addActionIcon } from './recorder.js?v=20261123-135808';
-import { lapsedWords, fitClampedText } from './board.js?v=20261123-135808';
-import { toast } from './toast.js?v=20261123-135808';
+} from './action-state.js?v=20261215-140707';
+import { ON, OFF, NO_GOAL, statusWord } from './status.js?v=20261215-140707';
+import { plainLabel } from './format.js?v=20261215-140707';
+import { esc, statusMarkup, glyphMarkup, GLYPH } from './ui.js?v=20261215-140707';
+import { recorderReady, addActionIcon } from './recorder.js?v=20261215-140707';
+import { lapsedWords, fitClampedText } from './board.js?v=20261215-140707';
+import { toast } from './toast.js?v=20261215-140707';
 
 const AGENDA = ['Safety & readiness', 'Performance', 'Top gaps', 'Actions', 'Escalations', 'Forward look'];
 const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -71,7 +73,12 @@ function headMarkup(agenda, s, titleHtml, sub = '') {
 }
 
 /** The week's result as a solid block (word + glyph + color), the meeting's own size. */
-function weekBlock(entry, { label = '' } = {}) {
+/** A KPI's cost for the week at the values typed on this device, or null (js/value.js). */
+const costOfEntry = (m, e) => costFor(weekWorth(m).costs, e.key);
+/** A KPI's goal reality check, or null (js/reality.js). */
+const realityOfEntry = (m, e) => weekWorth(m).reality.find((x) => x.row.id === e.row.id)?.check ?? null;
+
+function weekBlock(entry, { label = '', cost = null, month = null } = {}) {
   const r = entry.result;
   const kpi = entry.row.kpiDaily;
   const pair = weeklyPair(r.effective, r.goalVaries ? null : r.goal, kpi, r.rule, { entered: r.mode !== 'AUTO' });
@@ -84,7 +91,8 @@ function weekBlock(entry, { label = '' } = {}) {
       <h3 class="m-kpi-label">${esc(label || plainLabel(kpi))}</h3>
       ${statusMarkup(st, { extra: 'm-status', kpi, word: resultWord(r, kpi) })}
       ${pair.actual === null ? `<p class="m-num m-num--empty">${esc(r.rule === 'weekly-only' ? 'Entered once a week' : rest)}</p>` : `<p class="m-num">${esc(pair.actual)}</p>${rest ? `<p class="m-rest">${esc(rest)}</p>` : ''}`}
-      <p class="m-measure">${esc(RULES[r.rule]?.name ?? '')}</p>
+      <p class="m-measure">${esc(boardRuleName(month, r.rule))}</p>
+      ${cost === null ? '' : `<p class="wm-tag cost-line" data-cost>${esc(moneyWords(cost))} lost</p>`}
       ${tags.map((t) => `<p class="wm-tag">${esc(t)}</p>`).join('')}
     </section>`;
 }
@@ -108,13 +116,14 @@ function fourWeeksMarkup(agenda, entry) {
   const m = agenda.m;
   const kpi = entry.row.kpiDaily;
   const cells = [];
-  for (let i = m.idx - 3; i <= m.idx; i += 1) {
-    if (i < 0) { cells.push('<li class="wm-wk is-none"><span class="wm-wk-d">No data</span></li>'); continue; }
-    const r = entry.history[i];
+  const slots = lastFour(entry);
+  for (let i = 0; i < slots.length; i += 1) {
+    if (!slots[i]) { cells.push('<li class="wm-wk is-none"><span class="wm-wk-d">No data</span></li>'); continue; }
+    const r = slots[i].res;
     const st = r.goalVaries ? NO_GOAL : r.status;
     const pair = weeklyPair(r.effective, r.goalVaries ? null : r.goal, kpi, r.rule, { entered: r.mode !== 'AUTO' });
     const word = st === ON ? 'On track' : st === OFF ? 'Off goal' : r.goalVaries ? 'Goal varies' : st === NO_GOAL ? 'No goal' : 'Not entered';
-    cells.push(`<li class="wm-wk${i === m.idx ? ' is-this' : ''}" data-status="${st}"><span class="wm-wk-d">${esc(dayShort(m.weeks[i].start))}</span><span class="wm-wk-st">${glyphMarkup(st)}${esc(word)}</span><span class="wm-wk-v">${esc(pair.actual ?? 'Not entered')}</span></li>`);
+    cells.push(`<li class="wm-wk${i === slots.length - 1 ? ' is-this' : ''}" data-status="${st}"><span class="wm-wk-d">${esc(dayShort(slots[i].week.start))}</span><span class="wm-wk-st">${glyphMarkup(st)}${esc(word)}</span><span class="wm-wk-v">${esc(pair.actual ?? 'Not entered')}</span></li>`);
   }
   return `<ol class="wm-weeks" aria-label="Last 4 weeks">${cells.join('')}</ol>`;
 }
@@ -186,7 +195,7 @@ function readySlide(agenda, s) {
       <div class="wm-cols">
         <section class="wm-col" aria-label="Safety this week">
           ${entry ? `<h3 class="wm-fnname">${esc(safety.fn.name)}</h3>
-          <div class="wm-pair">${weekBlock(entry, { label: `This week · ${plainLabel(entry.row.kpiDaily)}` })}
+          <div class="wm-pair">${weekBlock(entry, { label: `This week · ${plainLabel(entry.row.kpiDaily)}`, month: m.month })}
             <div class="wm-stack"><h3 class="m-section-title">Days on track</h3>${daysMarkup(entry)}<h3 class="m-section-title">Repeat gap</h3>${gapMarkup(entry)}</div></div>
           ${hasCommentary(c) && c.happened?.trim() ? `<div class="wm-note"><h3 class="m-section-title">What happened and the cause evidence</h3><p class="wm-text">${esc(c.happened.trim())}</p></div>` : dailyMarkup(m, safety)}` : '<p class="wm-quiet">Safety is not on the board.</p>'}
           ${lines ? `<ul class="wm-lines">${lines}</ul>` : ''}
@@ -212,10 +221,10 @@ function fnSlide(agenda, s) {
   // week's block, with figures sized for the room. Several measures keep each row tight.
   const solo = f.rows.length === 1;
   const rows = f.rows.map((e) => `<div class="wm-kpirow" data-fold-item>
-      ${weekBlock(e, { label: `This week · ${plainLabel(e.row.kpiDaily)}` })}
+      ${weekBlock(e, { label: `This week · ${plainLabel(e.row.kpiDaily)}`, cost: costOfEntry(m, e), month: m.month })}
       <div class="wm-stack">
         <h3 class="m-section-title">Days on track</h3>${daysMarkup(e)}
-        <h3 class="m-section-title">Repeat gap</h3>${gapMarkup(e)}
+        <h3 class="m-section-title">Repeat gap</h3>${gapMarkup(e)}${realityMarkup(realityOfEntry(m, e), { brief: true }).replace('class="reality"', 'class="reality wm-reality"')}
       </div>
       <div class="wm-stack wm-weeks-box"><h3 class="m-section-title">Last 4 weeks</h3>${fourWeeksMarkup(agenda, e)}</div>
     </div>`).join('');
@@ -262,15 +271,19 @@ function gapEntries(m) {
       out.push({ f, e, rank: e.gap.level in rank && e.gap.level !== 'three' ? rank[e.gap.level] : off ? 2 : 3 });
     }
   }
+  // With dollar values typed, the costliest gap comes first; a gap with no cost keeps its place after them.
+  for (const x of out) x.cost = costOfEntry(m, x.e);
+  if (out.some((x) => x.cost !== null)) return out.sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1) || a.rank - b.rank);
   return out.sort((a, b) => a.rank - b.rank);
 }
 
 function gapsSlide(agenda, s) {
   const m = agenda.m;
   const list = gapEntries(m);
-  const items = list.map(({ f, e }) => {
+  const items = list.map(({ f, e, cost }) => {
     const kpi = e.row.kpiDaily;
     const r = e.result;
+    const reality = realityOfEntry(m, e);
     const pair = weeklyPair(r.effective, r.goalVaries ? null : r.goal, kpi, r.rule, { entered: r.mode !== 'AUTO' });
     const st = r.goalVaries ? NO_GOAL : r.status;
     const written = String(f.commentary?.happened ?? '').trim();
@@ -281,7 +294,7 @@ function gapsSlide(agenda, s) {
     const label = `${f.fn.name}, ${plainLabel(kpi)}`;
     return `<li class="wm-gap" data-fold-item>
         <div class="wm-gap-who"><p class="wm-gap-fn">${esc(f.fn.name)}</p><p class="wm-gap-kpi">${esc(plainLabel(kpi))}</p></div>
-        <div class="wm-gap-res">${statusMarkup(st, { kpi, word: resultWord(r, kpi), extra: 'wm-gap-st' })}<p class="wm-gap-fig">${esc(pair.actual ?? 'Not entered')} <span>${esc(r.goalVaries ? '' : pair.rest)}</span></p>${e.gap.level !== 'none' ? `<p class="wm-gap-rep">${esc(e.gap.long ?? e.gap.word)}</p>` : ''}</div>
+        <div class="wm-gap-res">${statusMarkup(st, { kpi, word: resultWord(r, kpi), extra: 'wm-gap-st' })}<p class="wm-gap-fig">${esc(pair.actual ?? 'Not entered')} <span>${esc(r.goalVaries ? '' : pair.rest)}</span></p>${cost === null ? '' : `<p class="wm-gap-cost cost-line" data-cost>${esc(moneyWords(cost))} lost</p>`}${e.gap.level !== 'none' ? `<p class="wm-gap-rep">${esc(e.gap.long ?? e.gap.word)}</p>` : ''}${reality ? realityMarkup(reality, { brief: true }).replace('class="reality"', 'class="reality wm-reality"') : ''}</div>
         <div class="wm-gap-cause"><p class="wm-label">${esc(causeLabel)}</p><p class="wm-text${cause ? '' : ' is-empty'}">${esc(cause || 'Not written yet')}</p></div>
         <div class="wm-gap-act">${acts.length ? `<p class="wm-gap-acts">${actionStateMarkup(acts[0].status)} ${esc(acts[0].text)}${acts.length > 1 ? ` <span class="wm-quiet">+${acts.length - 1}</span>` : ''}</p>`
           : e.response?.note ? `<p class="wm-gap-acts"><span class="wm-from">Next 24 hours:</span> ${esc(e.response.note.text)}</p>`

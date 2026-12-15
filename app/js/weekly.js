@@ -12,8 +12,8 @@
 // Only days with both a number and a goal count (like with like), status is judged on unrounded
 // values, a partial week is provisional, and a missing or undefined result has no status.
 
-import { isProductionDay, compareToGoal, ON, OFF, NOT_ENTERED, NO_GOAL } from './status.js?v=20261123-135808';
-import { formatPair } from './format.js?v=20261123-135808';
+import { isProductionDay, compareToGoal, ON, OFF, NOT_ENTERED, NO_GOAL } from './status.js?v=20261215-140707';
+import { formatPair, plainLabel } from './format.js?v=20261215-140707';
 
 /** The calculation rules' version, in the words every screen and export uses (no rule is approved yet). */
 export const CALC_VERSION = 'Rule v1 (proposed)';
@@ -48,6 +48,18 @@ export const RULES = {
   'weekly-only': { name: 'Entered once a week', note: '' },
 };
 
+/**
+ * A rule's name on a board. The weighted rule names the measure it weights by when that isn't the
+ * workbook's parts produced ("Weighted by cases packed").
+ */
+export function ruleName(rule, weightLabel = '') {
+  const name = RULES[rule]?.name ?? '';
+  const w = String(weightLabel ?? '').trim();
+  if (rule !== 'weighted' || !w || /^parts produced$/i.test(w)) return name;
+  // "Cases packed" reads "cases packed" mid-sentence; an acronym (OEE units) keeps its capitals.
+  return `Weighted by ${/^[A-Z][a-z]/.test(w) ? w[0].toLowerCase() + w.slice(1) : w}`;
+}
+
 /** The rule a unit starts with. */
 const UNIT_RULE = { count: 'sum', parts: 'sum', hours: 'sum', people: 'mean', number: 'mean', fraction: 'weighted' };
 
@@ -74,6 +86,36 @@ export function defaultRule(row) {
 /** The KPI's weekly rule: Board setup's pick, else its default. */
 export function ruleFor(row) {
   return RULE_IDS.includes(row.weeklyRule) ? row.weeklyRule : defaultRule(row);
+}
+
+/** Units a weight can be counted in (a percent can't weight a percent). */
+const WEIGHT_UNITS = ['parts', 'number', 'count'];
+
+/**
+ * The KPI row that weights the weighted rule: Operations' main measure (the workbook's parts produced,
+ * hidden in Board setup or not). On a plant's own board it must be on the board and counted in units:
+ * a plant with no such measure has nothing to weight by (null).
+ */
+export function weightRowFor(month) {
+  const shown = month?.functions?.find((f) => f.id === 'operations') ?? null;
+  if (!month?.pilot) return shown ?? month?.hiddenFunctions?.find((f) => f.id === 'operations') ?? null;
+  return shown && WEIGHT_UNITS.includes(shown.kpiDaily?.unit) ? shown : null;
+}
+
+/**
+ * The KPI's weekly rule on this board. A percent is weighted by default; where the board has nothing
+ * to weight by, the default is the plain average, so the week still has a result. A rule picked in
+ * Board setup is kept as picked.
+ */
+export function boardRule(month, row) {
+  const rule = ruleFor(row);
+  return rule === 'weighted' && !RULE_IDS.includes(row.weeklyRule) && !weightRowFor(month) ? 'mean' : rule;
+}
+
+/** A rule's name on this board ("Weighted by cases packed" where that is what weights it). */
+export function boardRuleName(month, rule) {
+  const w = weightRowFor(month);
+  return ruleName(rule, w ? plainLabel(w.kpiDaily) : '');
 }
 
 /* ---------- Weeks ---------- */
@@ -269,6 +311,16 @@ export function weeklyResult(month, row, week, opts = {}) {
     }
   }
 
+  // Nothing counted yet: the goal the week will be judged against (the days' plan), so a blank week
+  // reads "Goal 10" and never "No goal set" when goals are set. It has no status until a number is in.
+  if (res.raw === null && res.goal === null && !res.goalVaries && rule !== 'weekly-only') {
+    const planned = expectedDays.filter((d) => isNum(d.goal));
+    if (planned.length) {
+      if (rule === 'sum') res.goal = planned.reduce((t, d) => t + d.goal, 0);
+      else if (planned.every((d) => same(d.goal, planned[0].goal))) res.goal = planned[0].goal;
+    }
+  }
+
   // Override (spec §9): one effective result; the raw value stays, and a later change to the days
   // flags the override for reapproval instead of silently keeping or dropping it.
   // An override past its expiry date (opts.today, 'YYYY-MM-DD') no longer applies: the calculated value is
@@ -306,6 +358,42 @@ export function weeklyResult(month, row, week, opts = {}) {
     res.missedAll = res.marks.length > 0 && res.missed === res.marks.length;
   }
   return res;
+}
+
+/**
+ * A week that crosses two months, worked out as one week with the same rules (the weeks before the one
+ * on screen: the last 4 weeks, last week's count, the repeat gap). Each part reads its own month; the
+ * days are numbered 1 to 7 so weeklyResult can read them.
+ *   parts = [{ month, row, week, weightRow }]  the same Monday-to-Sunday week in each month, oldest first
+ *   opts  = weeklyResult's, plus asOfIndex: the last position in the week (0 to 6) to count through
+ * -> weeklyResult's result; its days and marks carry 1 to 7, not days of a month.
+ */
+export function wholeWeekResult(parts, opts = {}) {
+  const last = parts[parts.length - 1];
+  const series = [];
+  const weights = [];
+  const cal = {};
+  const days = last.week.days.map((wd, i) => {
+    const n = i + 1;
+    const src = parts.find((x) => x.week.days[i]?.day !== null && x.week.days[i]?.day !== undefined) ?? null;
+    cal[n] = false;
+    if (src) {
+      const real = src.week.days[i].day;
+      cal[n] = isProductionDay(src.month, real) !== false;
+      const r = src.row?.daily?.plant?.find((x) => x.day === real);
+      if (r) series.push({ ...r, day: n });
+      const w = src.weightRow?.daily?.plant?.find((x) => x.day === real);
+      if (w) weights.push({ ...w, day: n });
+    }
+    return { iso: wd.iso, day: n, dow: wd.dow };
+  });
+  const { asOfIndex, ...rest } = opts;
+  return weeklyResult(
+    { ...last.month, productionDays: cal },
+    { ...last.row, daily: { plant: series } },
+    { ...last.week, days, production: days.filter((d) => cal[d.day]).map((d) => d.day) },
+    { ...rest, asOfDay: Number.isInteger(asOfIndex) ? asOfIndex + 1 : Infinity, weightRow: last.weightRow ? { daily: { plant: weights } } : null },
+  );
 }
 
 /**

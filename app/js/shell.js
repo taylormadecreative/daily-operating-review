@@ -1,15 +1,16 @@
 // Dashboard shell: the navy sidebar (and its phone drawer), Settings and the
 // identity menu, the Export menu, the Area filter, and matrix cell tooltips.
 
-import { esc, glyphMarkup } from './ui.js?v=20261123-135808';
-import { icon, DEPT_ICON } from './icons.js?v=20261123-135808';
-import { isoForDay, dailySeries, rowForDay, storageWorks, getOrg, boardToday } from './store.js?v=20261123-135808';
-import { weeksOf, zoneWords, productionWords } from './weekly.js?v=20261123-135808';
-import { getIdentity } from './identity.js?v=20261123-135808';
-import { formatDayLong, formatDayMedium } from './format.js?v=20261123-135808';
-import { ON, OFF } from './status.js?v=20261123-135808';
-import * as cloud from './cloud.js?v=20261123-135808';
-import { statusWords, unlockButtonMarkup } from './unlock.js?v=20261123-135808';
+import { esc, glyphMarkup } from './ui.js?v=20261215-140707';
+import { icon, DEPT_ICON } from './icons.js?v=20261215-140707';
+import { isoForDay, dailySeries, rowForDay, storageWorks, getOrg, boardToday } from './store.js?v=20261215-140707';
+import { weeksOf, zoneWords, productionWords } from './weekly.js?v=20261215-140707';
+import { getIdentity } from './identity.js?v=20261215-140707';
+import { formatDayLong, formatDayMedium } from './format.js?v=20261215-140707';
+import { ON, OFF } from './status.js?v=20261215-140707';
+import * as cloud from './cloud.js?v=20261215-140707';
+import { statusWords, unlockButtonMarkup } from './unlock.js?v=20261215-140707';
+import { prospect, isSample, isDemo } from './demo.js?v=20261215-140707';
 
 const narrow = () => matchMedia('(max-width: 760px)').matches;
 
@@ -39,11 +40,14 @@ export function pageHref(month, day, { view = navView, hash = '' } = {}) {
   if (navArea && navArea !== 'all') p.set('area', navArea);
   if (view === 'wor' && navWeek) p.set('week', navWeek);
   if (cloud.BOARD) p.set('b', cloud.BOARD);
+  // A demo opened under a company's name keeps it on every page.
+  const shownAs = prospect();
+  if (shownAs) p.set('plant', shownAs);
   return `./?${p}${hash ? `#${hash}` : ''}`;
 }
 
 /** Sidebar navigation. Rendered into the sidebar and into the phone drawer. */
-export function navMarkup(month, day, view, where = 0) {
+export function navMarkup(month, day, view, where = 0, inDrawer = false) {
   const item = (cls, attrs, ic, label, current = false) => `
     <li><a class="side-link ${cls}" ${attrs} title="${esc(label)}"${current ? ' aria-current="page"' : ''}>${icon(ic)}<span class="side-text">${esc(label)}</span></a></li>`;
   // Commands open a sheet over the page (app.js handles each data attribute on click).
@@ -68,6 +72,9 @@ export function navMarkup(month, day, view, where = 0) {
       ${cloud.BOARD ? command('data-open-history', 'clock', 'Save history') : ''}
       ${cloud.BOARD ? command('data-open-feedback', 'message', 'Send feedback') : ''}
       ${view === 'dor' ? command('data-customize', 'sliders', 'Customize this board', 'side-drawer-only') : ''}
+      ${inDrawer ? command('data-open-worth', 'dollar', 'What is a miss worth?') : ''}
+      ${inDrawer ? command('data-open-summary', 'fileText', 'Weekly summary') : ''}
+      ${inDrawer && isDemo() ? command('data-start-story', 'play', '5-minute demo') : ''}
     </ul>
     <p class="side-group" id="${groupId}">Functions</p>
     <ul class="side-list" aria-labelledby="${groupId}">
@@ -87,7 +94,8 @@ export function renderNav(month, day, view) {
   // Redraw only what changed: a sheet opened from the sidebar (the Action register,
   // Board setup) returns focus to its own button, so that button must stay the same element.
   document.querySelectorAll('[data-side-nav]').forEach((n, i) => {
-    const html = navMarkup(month, day, view, i);
+    // The phone drawer also carries the sheets a phone has no Menu button for.
+    const html = navMarkup(month, day, view, i, Boolean(n.closest('#drawer')));
     if (navDrawn.get(n) === html) return;
     n.innerHTML = html;
     navDrawn.set(n, html);
@@ -178,6 +186,8 @@ export function scopeMarkup(month, day, { area = 'all', view = navView, offOnly 
     : '';
   return `<p class="scope-line${scoped === 'all' ? '' : ' is-area'}"><span class="sr-only">Showing: </span>`
     + `<span class="scope-item scope-plant">${esc(plantLabel)}</span>${sep}`
+    // A sample board says so on every page: its numbers are made up, whatever name is on it.
+    + (isSample() ? `<span class="scope-item scope-sample" data-sample-note>Sample data</span>${sep}` : '')
     + `${scopeItem}${sep}`
     + `${when}${sep}`
     + filter

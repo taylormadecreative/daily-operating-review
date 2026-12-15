@@ -1,0 +1,113 @@
+/* What a miss is worth: the dollar-value sheet, the cost lines and the goal reality check.
+   Everything reuses the sheet, field and button styles; nothing here adds a color or a font. */
+
+/* A cost under an off-goal figure, or in a sentence: the surrounding ink, a touch heavier. */
+.cost-line { margin: 2px 0 0; font-size: var(--fs-caption); font-weight: 700; font-variant-numeric: tabular-nums; }
+.cost-note { color: var(--ink); font-size: var(--fs-small); line-height: 1.45; }
+.cost-note strong { font-weight: 750; font-variant-numeric: tabular-nums; }
+.cost-note .btn--text,
+.cost-ask .btn--text { min-height: 0; padding: 0 2px; font-size: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
+.cost-ask { color: var(--ink-2); font-size: var(--fs-small); line-height: 1.45; }
+
+/* The goal reality check: about the goal, not the people. Navy ink, steel glyph, never the off color. */
+.reality { display: flex; align-items: flex-start; gap: 0.45em; margin: 0; color: var(--ink); font-size: var(--fs-small); line-height: 1.45; }
+.reality-glyph { flex: none; width: 1.05em; height: 1.05em; margin-top: 0.2em; color: var(--ink-2); fill: currentColor; }
+.reality-label { font-weight: 750; }
+.reality-label::after { content: ":"; }
+.reality-words { color: var(--ink); }
+/* On the navy bars (a meeting slide's head), the bar's own ink. */
+.reality--bar, .reality--bar .reality-words { color: var(--bar-ink); }
+.reality--bar .reality-glyph { color: var(--bar-ink-2); }
+
+/* The sheet */
+.worth-body { display: grid; gap: var(--s-4); padding: var(--s-4) var(--s-6) var(--s-7); }
+.worth-lead { margin: 0; max-width: 60ch; }
+.worth-note { margin: 0; color: var(--ink-2); font-size: var(--fs-small); max-width: 60ch; }
+.worth-list { display: grid; margin: 0; padding: 0; list-style: none; border-top: 2px solid var(--rule-strong); }
+.worth-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, 13rem);
+  gap: var(--s-2) var(--s-4);
+  align-items: start;
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--rule);
+}
+.worth-what { min-width: 0; }
+.worth-fn { margin: 0; color: var(--ink-2); font-size: var(--fs-caption); font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; }
+.worth-kpi { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.worth-now { margin: 2px 0 0; color: var(--ink-2); font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.worth-field { display: grid; gap: 4px; min-width: 0; }
+.worth-field label { color: var(--ink); font-size: var(--fs-caption); font-weight: 650; }
+.worth-box { position: relative; display: block; }
+.worth-box::before { content: "$" / ""; position: absolute; left: var(--s-3); top: 50%; translate: 0 -50%; color: var(--ink-2); font-weight: 650; pointer-events: none; }
+.worth-box input {
+  width: 100%;
+  min-height: var(--tap);
+  padding: 0 var(--s-3) 0 calc(var(--s-3) + 1.1ch + 4px);
+  border: 1px solid var(--ink-2);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-body);
+  font-variant-numeric: tabular-nums;
+}
+.worth-box input:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.worth-box input[aria-invalid="true"] { border-color: var(--error); }
+.worth-error { margin: 0; color: var(--error); font-size: var(--fs-caption); font-weight: 600; }
+.worth-error[hidden] { display: none; }
+.worth-saved { margin: 0; color: var(--ink-2); font-size: var(--fs-caption); }
+.worth-total { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.worth-total[hidden] { display: none; }
+@media (max-width: 560px) {
+  .worth-body { padding: var(--s-4) var(--s-4) var(--s-6); }
+  .worth-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Home: under the week line, in the Home page's own ink and size. */
+.h-worth { display: grid; gap: 4px; margin-top: 6px; }
+.h-worth[hidden] { display: none; }
+.h-worth .cost-note, .h-worth .cost-ask, .h-worth .reality { margin: 0; color: var(--h-ink); font-size: 14px; line-height: 1.35; }
+.h-worth .cost-ask { color: var(--h-ink-2); }
+.h-worth .reality-words { color: var(--h-ink); }
+.h-worth .reality-glyph { color: var(--h-ink-2); }
+
+/* The Weekly review: under the week's lines, and under a KPI's repeat gap. */
+.wk-worth { display: grid; gap: 4px; margin-top: var(--s-3); }
+.wk-worth .cost-note, .wk-worth .cost-ask, .wk-worth .reality { margin: 0; }
+.wk-sum-tools { margin: var(--s-3) 0 0; }
+.wk-reality { margin-top: 6px; font-size: var(--fs-caption); line-height: 1.35; }
+/* A status block's cost keeps the block's own ink (white on the off color). */
+.v2cell--block .cost-line { color: inherit; }
+
+/* The weekly meeting: sized with the slide's own text. */
+.wm-reality { margin-top: 0.35em; font-size: max(0.7em, 12px); line-height: 1.3; }
+/* The weekly meeting reads from across the room: the cost is as large as the words beside it. */
+.wm-tag.cost-line { margin: 0; font-size: 1em; font-weight: 750; }
+.wm-gap-cost.cost-line { margin-top: 0.1em; font-size: 0.85em; font-weight: 750; }
+.m-kpi .cost-line { color: inherit; }
+
+/* The Detail sheet: under the day and month blocks. */
+.sheet-worth { display: grid; gap: 4px; margin-top: var(--s-3); }
+.sheet-worth .cost-note, .sheet-worth .reality { margin: 0; }
+
+/* Text buttons inside a sentence (Change values, Put a dollar value on misses): the sentence's own
+   type, underlined, with no button chrome. */
+.cost-note .btn--text,
+.cost-ask .btn--text,
+.close-list .btn--text,
+.story-words .btn--text {
+  min-height: 0;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.cost-note .btn--text:focus-visible,
+.cost-ask .btn--text:focus-visible,
+.close-list .btn--text:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 2px; }

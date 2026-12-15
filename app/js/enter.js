@@ -6,17 +6,17 @@
 // board does; a number that looks like a slip (an extra digit, a ratio typed
 // as a percent, over 100%) gets a question under its box, never a block.
 
-import { AREA_IDS, saveEntry, notesFor, NO_ISSUE, isoForDay } from './store.js?v=20261123-135808';
-import { getIdentity, setIdentity } from './identity.js?v=20261123-135808';
-import { compareToGoal, isProductionDay, ON, OFF, NOT_ENTERED, NO_PRODUCTION } from './status.js?v=20261123-135808';
+import { AREA_IDS, saveEntry, notesFor, NO_ISSUE, isoForDay, dateBounds } from './store.js?v=20261215-140707';
+import { getIdentity, setIdentity } from './identity.js?v=20261215-140707';
+import { compareToGoal, isProductionDay, ON, OFF, NOT_ENTERED, NO_PRODUCTION } from './status.js?v=20261215-140707';
 import {
   toInputValue, parseInput, formatGoal, plainLabel, formatDayMedium, formatDayLong, monthSoFar, isPercent,
   glossaryTerm, formatPair, formatValue,
-} from './format.js?v=20261123-135808';
-import { toast } from './toast.js?v=20261123-135808';
-import { esc, statusMarkup, termButton } from './ui.js?v=20261123-135808';
-import { statusWord } from './status.js?v=20261123-135808';
-import * as cloud from './cloud.js?v=20261123-135808';
+} from './format.js?v=20261215-140707';
+import { toast } from './toast.js?v=20261215-140707';
+import { esc, statusMarkup, termButton } from './ui.js?v=20261215-140707';
+import { statusWord } from './status.js?v=20261215-140707';
+import * as cloud from './cloud.js?v=20261215-140707';
 
 const AREA_NAME = { plant: 'Plant total', mold: 'Mold', bond: 'Bond', prime: 'Prime', compounding: 'Compounding' };
 const AREA_KEYS = ['mold', 'bond', 'prime', 'compounding'];
@@ -509,10 +509,16 @@ function fieldMarkup(fn, key, label, primary, hint = '') {
 const MONTH_HINT = "Filled in from the board. Change it only if the month's figure changed.";
 
 function dayOptions() {
+  // A plant's own board: the days it covers, from its first day through today. A day that hasn't
+  // happened can't be entered (a number typed on Friday's line by mistake would read as real).
+  const { min, max } = dateBounds(month);
   let html = '';
   for (let d = 1; d <= month.daysInMonth; d += 1) {
+    const iso = isoForDay(month, d);
+    if (cloud.BOARD && (iso < min || iso > max) && d !== st.day) continue;
     const idle = isProductionDay(month, d) === false;
-    html += `<option value="${d}"${d === st.day ? ' selected' : ''}>${esc(formatDayMedium(month, d))}${idle ? ' (no production)' : ''}</option>`;
+    const note = [cloud.BOARD && iso === max ? 'today' : '', idle ? 'no production' : ''].filter(Boolean).join(', ');
+    html += `<option value="${d}"${d === st.day ? ' selected' : ''}>${esc(formatDayMedium(month, d))}${note ? ` (${note})` : ''}</option>`;
   }
   return html;
 }

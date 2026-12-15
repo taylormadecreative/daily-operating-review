@@ -5,11 +5,13 @@
 // localStorage overlay of what people entered on this device. getMonth()
 // returns a fresh merged copy; nothing outside this file touches storage.
 
-import * as cloud from './cloud.js?v=20261123-135808';
-import { todayIn, monthKey, daysInMonth, monthDate, productionCalendar, shiftMonth } from './calendar.js?v=20261123-135808';
+import * as cloud from './cloud.js?v=20261215-140707';
+import { todayIn, monthKey, daysInMonth, monthDate, productionCalendar, shiftMonth } from './calendar.js?v=20261215-140707';
+import { isSampleName, sampleEntries } from './sample.js?v=20261215-140707';
+import { markSampleBoard, prospect } from './demo.js?v=20261215-140707';
 
-const DATA_URL = new URL('../data/conneaut-2026-02.json?v=20261123-135808', import.meta.url);
-const STARTER_URL = new URL('../data/starter-board.json?v=20261123-135808', import.meta.url);
+const DATA_URL = new URL('../data/conneaut-2026-02.json?v=20261215-140707', import.meta.url);
+const STARTER_URL = new URL('../data/starter-board.json?v=20261215-140707', import.meta.url);
 const OVERLAY_KEY = 'dor.overlay.v1';
 const SETUP_KEY = 'dor.setup.v1';
 export const AREA_IDS = ['plant', 'mold', 'bond', 'prime', 'compounding'];
@@ -28,6 +30,7 @@ export async function load({ board = null } = {}) {
     const res = await fetch(STARTER_URL);
     if (!res.ok) throw new Error(`Could not load the board data (${res.status}).`);
     pilot = { board, starter: await res.json() };
+    markSampleBoard(isSampleName(board.name));
     base = pilotMonth(pilot.board, pilot.starter);
   }
   if (!base) {
@@ -44,6 +47,11 @@ export { todayIn };
 export const boardToday = (now = new Date()) => (pilot ? todayIn(pilot.board.timeZone, now) : null);
 /** A pilot board's first day ('YYYY-MM-DD'); null in the demo. */
 export const boardFirstDay = () => (pilot ? pilot.board.firstDay ?? null : null);
+/**
+ * A sample board: a made-up plant for showing people the product, named "Sample …" on the admin
+ * page. Its numbers after the last saved day are filled in when a month is read (js/sample.js).
+ */
+export const isSampleBoard = () => Boolean(pilot && isSampleName(pilot.board.name));
 
 /**
  * Show another month (or the same month on a new today): rebuilds the month from the documents
@@ -79,6 +87,7 @@ function pilotMonth(board, starter = {}, want = null) {
     areas: [{ id: 'plant', name: 'Plant total' }],
     source: '',
     pilot: true,
+    sample: isSampleName(board.name),
     functions: [],
     leadingIndicators: starter.leadingIndicators ?? {},
     glossary: starter.glossary ?? {},
@@ -403,6 +412,7 @@ export function resetEverything() {
   orgWriteFailed = false;
   weeklyMem = null;  // and this visit's Weekly review
   weeklyWriteFailed = false;
+  valueMem = null;   // and this visit's dollar values
   return snapshot;
 }
 
@@ -418,6 +428,53 @@ export function restoreEverything(snapshot) {
 }
 
 export const RESET_UNDO_KEY = 'dor.reset.undo';
+
+/* ---------- What a miss is worth (js/value.js) ----------
+   A dollar value for each measure, typed by a person. It stays on this device, on every copy:
+   a plant's costs aren't the board's to share. Boards on one site share a browser, so each board
+   keeps its own set. */
+
+const VALUE_KEY = 'dor.value.v1';
+let valueMem = null;
+const valueScope = () => cloud.BOARD ?? 'local';
+function readValueDoc() {
+  let raw = null;
+  try { raw = JSON.parse(localStorage.getItem(VALUE_KEY) ?? 'null'); } catch { raw = null; }
+  raw ??= valueMem;
+  return isObj(raw) && raw.version === 1 && isObj(raw.boards) ? raw : { version: 1, boards: {} };
+}
+
+/** { [KPI row id]: dollars } for this board, checked on every read. */
+export function readValues() {
+  const set = readValueDoc().boards[valueScope()];
+  const out = {};
+  if (isObj(set)) for (const [k, v] of Object.entries(set)) if (isNum(v) && v > 0 && v <= 1e9) out[k] = v;
+  return out;
+}
+
+/** Save one measure's value (null removes it). false: this browser isn't saving; it holds for this visit. */
+export function writeValue(kpiKey, value) {
+  const doc = readValueDoc();
+  const set = { ...readValues() };
+  if (isNum(value) && value > 0 && value <= 1e9) set[kpiKey] = Math.round(value * 100) / 100;
+  else delete set[kpiKey];
+  doc.boards[valueScope()] = set;
+  valueMem = doc;
+  try { localStorage.setItem(VALUE_KEY, JSON.stringify(doc)); return true; } catch { return false; }
+}
+
+/**
+ * The month n months before a month, built like it (a pilot board, back to its first day), or null.
+ * The goal reality check counts a streak back through it.
+ */
+export function earlierMonth(month, n = 1) {
+  if (!pilot || !base || !month?.month) return null;
+  const m = shiftMonth(month.month, -n);
+  if (m < monthKey(base.firstDay ?? month.month)) return null;
+  try { return m === base.month ? getMonth() : builtMonth(m); } catch { return null; }
+}
+/** For reality.js: (n) => the month n months before this one. */
+export const earlierOf = (month) => (n) => earlierMonth(month, n);
 
 /** Does this browser keep what's saved here? (A private window or blocked storage doesn't.) */
 export function storageWorks() {
@@ -595,6 +652,11 @@ function isRunningGoal(rows) {
 function applySetup(month, setup, prod) {
   month.sourcePlant = month.plant;
   if (setup.plant) month.plant = setup.plant;
+  // A demo opened from a company's link shows that company's name. Shown only: Board setup keeps
+  // the board's own name (ownPlant), so the link can never rename it.
+  month.ownPlant = month.plant;
+  const shownAs = prospect();
+  if (shownAs) { month.plant = shownAs; month.prospect = shownAs; }
   // New functions first, so their KPIs and order can be set like any other.
   for (const a of setup.added ?? []) {
     if (!a?.id || month.functions.some((f) => f.id === a.id)) continue;
@@ -1020,9 +1082,31 @@ function buildMonth(from, overlay) {
   const prod = productionMap(month.productionDays);
   applySetup(month, readSetup(), prod);
   applyOrg(month, readOrgDoc().active);
-  applyOverlay(month, overlay);
-  applyExtraEntries(month, overlay, prod);
+  const shown = month.sample ? withSample(month, overlay) : overlay;
+  applyOverlay(month, shown);
+  applyExtraEntries(month, shown, prod);
   return month;
+}
+
+/**
+ * A sample board's entries as the screens read them: what was saved, plus made-up numbers for every
+ * production day that has none, through today. Never written back: saveEntry and the other writes
+ * read the saved entries alone, so a live save keeps only what the person typed.
+ */
+function withSample(month, overlay) {
+  try {
+    const made = sampleEntries({
+      boardId: pilot.board.id ?? cloud.BOARD,
+      month,
+      saved: overlay.entries,
+      today: todayIn(pilot.board.timeZone),
+      timeZone: pilot.board.timeZone,
+    });
+    return { version: 1, entries: { ...made, ...overlay.entries } };
+  } catch (err) {
+    console.warn('Sample numbers skipped:', err);
+    return overlay;
+  }
 }
 
 /** A fresh merged copy of the month: workbook + Board setup + the active Organization + entries from this device. */
@@ -1053,7 +1137,8 @@ const builtMonths = new Map();
 function builtMonth(m) {
   const store = cloud.storage();
   const read = (k) => { try { return store.getItem(k); } catch { return null; } };
-  const key = [read(SETUP_KEY), read(ORG_KEY), read(overlayKey(m)), m === base.month ? base.boardDate : ''];
+  // A sample board's months also follow the clock (today's numbers arrive with the day).
+  const key = [read(SETUP_KEY), read(ORG_KEY), read(overlayKey(m)), m === base.month ? base.boardDate : '', isSampleBoard() ? todayIn(pilot.board.timeZone) : '', prospect() ?? ''];
   const hit = builtMonths.get(m);
   if (hit && hit.key.every((t, i) => t === key[i])) return hit.month;
   const month = buildMonth(pilotMonth(pilot.board, pilot.starter, m), readOverlay(overlayKey(m)));

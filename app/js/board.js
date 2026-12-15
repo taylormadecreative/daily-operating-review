@@ -1,23 +1,26 @@
 // Board (home): the summary sentence and the eight functions in meeting order.
 
-import { dailySeries, isoForDay, dateBounds, notesFor, entryInfo, hasProblem, kpiRowsFor, ownerFor, noteParagraphs, NO_ISSUE } from './store.js?v=20261123-135808';
+import { dailySeries, isoForDay, dateBounds, notesFor, entryInfo, hasProblem, kpiRowsFor, ownerFor, noteParagraphs, NO_ISSUE, readValues, earlierOf } from './store.js?v=20261215-140707';
 import {
   ON, OFF, NO_PRODUCTION, NOT_TRACKED, NOT_ENTERED,
   dayStatus, monthStatus, trackRecord, boardSummary, isProductionDay, lastProductionDay, compareToGoal, statusWord,
-} from './status.js?v=20261123-135808';
+} from './status.js?v=20261215-140707';
 import {
   formatPair, plainLabel, glossaryTerm, formatDayLong, formatDayMedium, formatMonthName, formatMonthShort,
   dayHeading, daySentence, monthSoFar, formatEnteredAt, lowerNote, formatValue, goalSign,
-} from './format.js?v=20261123-135808';
-import { trendChart, yearChart } from './charts.js?v=20261123-135808';
-import { actionsFor, actionsForDays, verifiedBetween } from './actions.js?v=20261123-135808';
-import { isOpenAction, isVerifiedAction, isCompletedAction, isEscalatedAction } from './action-state.js?v=20261123-135808';
-import { icon, DEPT_ICON } from './icons.js?v=20261123-135808';
-import { renderSparkline } from './sparkline.js?v=20261123-135808';
-import { getIdentity } from './identity.js?v=20261123-135808';
-import { esc, statusMarkup, termButton, issueStatusMarkup } from './ui.js?v=20261123-135808';
-import { pageHref, scopeWord } from './shell.js?v=20261123-135808';
-import * as cloud from './cloud.js?v=20261123-135808';
+} from './format.js?v=20261215-140707';
+import { trendChart, yearChart } from './charts.js?v=20261215-140707';
+import { actionsFor, actionsForDays, verifiedBetween } from './actions.js?v=20261215-140707';
+import { isOpenAction, isVerifiedAction, isCompletedAction, isEscalatedAction } from './action-state.js?v=20261215-140707';
+import { icon, DEPT_ICON } from './icons.js?v=20261215-140707';
+import { renderSparkline } from './sparkline.js?v=20261215-140707';
+import { getIdentity } from './identity.js?v=20261215-140707';
+import { esc, statusMarkup, termButton, issueStatusMarkup } from './ui.js?v=20261215-140707';
+import { pageHref, scopeWord } from './shell.js?v=20261215-140707';
+import * as cloud from './cloud.js?v=20261215-140707';
+import { dayGap, costOf, moneyWords, weightOf, dayCosts } from './value.js?v=20261215-140707';
+import { realityChecks, realityMarkup } from './reality.js?v=20261215-140707';
+import { dayCostNote, worthAsk } from './worth.js?v=20261215-140707';
 
 /* ---------- Pieces shared with Detail and Meeting ---------- */
 
@@ -796,6 +799,9 @@ function kpiRowMarkup(month, fn, k, day, { undo = false, area = 'all' } = {}) {
   const monthMeasure = monthName || asOf ? `<p class="block-measure">${monthName}${asOf}</p>` : '';
   const st = actionStateFor(month, fn, k, day);
   st.needs = st.state === 'needs';
+  // What the miss cost, when a person has put a dollar value on this measure (plant totals only).
+  const cost = scoped ? null : costOf(dayGap(k, day, weightOf(month)), readValues()[k.id]);
+  const costLine = cost === null ? '' : `<p class="cost-line" data-cost>${esc(moneyWords(cost))} lost</p>`;
   // A KPI with no numbers yet, or one added in Board setup seen before its first day: one plain line
   // in each chart cell instead of empty axes.
   const start = trackedFrom(k);
@@ -842,7 +848,7 @@ function kpiRowMarkup(month, fn, k, day, { undo = false, area = 'all' } = {}) {
         ${goal ? `<p class="kpi-goal">${goal}</p>` : ''}
       </div>
       <div class="v2cell v2cell--block v2cell--status" data-status="${ys.status}"${scoped ? ` data-area-scope="${esc(area)}"` : ''}>
-        ${blockMarkup({ label: scoped ? `${scopeWord(area)} · ${dayHeading(month, day)}` : dayHeading(month, day), status: ys.status, word: ys.word, actual: ys.actual, goal: ys.goal, kpi: k.kpiDaily, show: ys.status !== NO_PRODUCTION || weekendFigure(ys.actual), from })}
+        ${blockMarkup({ label: scoped ? `${scopeWord(area)} · ${dayHeading(month, day)}` : dayHeading(month, day), status: ys.status, word: ys.word, actual: ys.actual, goal: ys.goal, kpi: k.kpiDaily, show: ys.status !== NO_PRODUCTION || weekendFigure(ys.actual), from, extra: costLine })}
       </div>
       <div class="v2cell v2cell--block v2cell--mtd" data-status="${mo.status}">
         ${blockMarkup({ label: `${monthSoFar(month)}${plantTag}`, status: mo.status, actual: mo.actual, goal: mo.goal, kpi: k.kpiMonthly, show: mo.asOfDay !== null, measure: monthMeasure, from })}
@@ -1003,6 +1009,15 @@ function boardNotes(month, day, area = 'all') {
     out.push(`<p class="board-note board-note--needs">${statusMarkup(OFF, { tag: 'span', word: sum.lead })} ${rows}${register}</p>`);
   } else if (sum.allClear) {
     out.push(`<p class="board-note board-note--clear">${statusMarkup(ON, { tag: 'span', word: sum.lead })}</p>`);
+  }
+  // What the day's misses cost at the values a person typed; with none typed yet, the quiet way in
+  // (only on a day that has a miss to put a value on).
+  if (area === 'all') {
+    const costNote = dayCostNote(month, day, { cls: 'board-note cost-note' });
+    if (costNote) out.push(costNote);
+    else if (!Object.keys(readValues()).length && dayCosts(month, day, {}).rows.some((r) => r.gap !== null)) out.push(worthAsk().replace('class="cost-ask"', 'class="board-note cost-ask"'));
+    // A goal that is never met, or always beaten, is worth a look: about the goal, not the people.
+    for (const x of realityChecks(month, day, earlierOf(month))) out.push(realityMarkup(x.check, { fnName: x.fn.name, brief: true }).replace('class="reality"', 'class="board-note reality"'));
   }
   return out.join('');
 }

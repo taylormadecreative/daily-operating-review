@@ -1,0 +1,67 @@
+/* The weekly summary (one printed page) and the closing screen. Reuses the sheet and button styles;
+   nothing here adds a color or a font. */
+
+.sheet--wide { width: min(980px, 100vw); }
+.sum-body { padding: var(--s-5) var(--s-6) var(--s-7); }
+.sum-page { display: grid; gap: var(--s-3); color: var(--ink); }
+.sum-kicker { margin: 0; color: var(--ink-2); font-size: var(--fs-caption); font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
+.sum-title { margin: 0; font-family: var(--font-display); font-size: 2.25rem; font-weight: 800; line-height: 1; text-transform: uppercase; }
+.sum-headline { margin: 0; font-size: var(--fs-lead); font-weight: 700; line-height: 1.3; max-width: 60ch; }
+.sum-table { width: 100%; border-collapse: collapse; font-size: var(--fs-small); font-variant-numeric: tabular-nums; }
+.sum-table th, .sum-table td { padding: 7px 10px 7px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; }
+.sum-table thead th { border-bottom: 2px solid var(--rule-strong); color: var(--ink); font-size: var(--fs-caption); font-weight: 700; white-space: nowrap; }
+.sum-table tbody th { font-weight: 750; }
+.sum-table .sum-num { text-align: right; padding-left: 10px; padding-right: 18px; }
+.sum-table tr > :last-child { padding-right: 0; }
+.sum-table tfoot th, .sum-table tfoot td { border-bottom: 0; border-top: 2px solid var(--rule-strong); font-weight: 750; }
+.sum-fig { font-weight: 750; }
+.sum-rest { color: var(--ink-2); white-space: nowrap; }
+.sum-table .status { display: inline-flex; font-size: var(--fs-caption); font-weight: 750; white-space: nowrap; }
+.sum-block { display: grid; gap: 4px; }
+.sum-line { margin: 0; font-size: var(--fs-small); line-height: 1.45; }
+.sum-foot { margin: var(--s-2) 0 0; color: var(--ink-2); font-size: var(--fs-caption); }
+/* A phone: the table scrolls inside its own box; the page never scrolls sideways. */
+.sum-page > * { min-width: 0; }
+.sum-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+@media (max-width: 760px) {
+  .sum-body { padding: var(--s-4) var(--s-4) var(--s-6); }
+  .sum-scroll { overflow-x: auto; }
+  .sum-table { min-width: 640px; }
+  .sum-title { font-size: 1.75rem; }
+}
+
+/* Print: the summary alone, on one Letter page. */
+.sum-print { display: none; }
+@media print {
+  html.sum-printing body > :not(.sum-print):not(.sprite) { display: none !important; }
+  html.sum-printing, html.sum-printing body { background: #fff !important; }
+  html.sum-printing .sum-print { display: block; color: var(--ink); }
+  html.sum-printing .sum-page { gap: 8pt; }
+  html.sum-printing .sum-title { font-size: 24pt; }
+  html.sum-printing .sum-headline { font-size: 12pt; }
+  html.sum-printing .sum-scroll { overflow: visible; }
+  html.sum-printing .sum-table { min-width: 0; font-size: 9pt; }
+  html.sum-printing .sum-table th, html.sum-printing .sum-table td { padding: 4pt 8pt 4pt 0; }
+  html.sum-printing .sum-table tr { break-inside: avoid; }
+  html.sum-printing .sum-line, html.sum-printing .reality { font-size: 9.5pt; }
+  html.sum-printing .sum-foot { font-size: 8pt; }
+  @page { size: letter; margin: 0.6in; }
+}
+
+/* The closing screen */
+.close-body { display: grid; gap: var(--s-4); padding: var(--s-5) var(--s-6) var(--s-7); max-width: 62ch; }
+.close-lead { margin: 0; font-size: var(--fs-lead); font-weight: 650; line-height: 1.35; }
+.close-list { display: grid; gap: var(--s-2); margin: 0; padding: var(--s-3) 0; list-style: none; border-top: 2px solid var(--rule-strong); border-bottom: 1px solid var(--rule); }
+.close-list li { font-size: var(--fs-body); line-height: 1.45; font-variant-numeric: tabular-nums; }
+.close-list strong { font-weight: 750; }
+.close-list .btn--text { min-height: 0; padding: 0 2px; font-size: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
+.close-note { margin: 0; color: var(--ink-2); font-size: var(--fs-small); line-height: 1.45; }
+.close-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.close-actions .btn { text-decoration: none; }
+@media (max-width: 560px) {
+  .close-body { padding: var(--s-4) var(--s-4) var(--s-6); }
+  .close-actions .btn { flex: 1 1 100%; }
+}
+
+/* A cost stays on one line ("About $53,410"). */
+.sum-table [data-sum-cost], .sum-table [data-sum-total] { white-space: nowrap; }

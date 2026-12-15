@@ -2,32 +2,36 @@
 // URL = ?date=YYYY-MM-DD (production day) + hash for the open view:
 //   (none) board · #safety detail · #enter[/fn] enter numbers · #meeting[/n] meeting
 
-import * as store from './store.js?v=20261123-135808';
-import * as cloud from './cloud.js?v=20261123-135808';
-import { getIdentity } from './identity.js?v=20261123-135808';
-import { initUnlock } from './unlock.js?v=20261123-135808';
-import { initHistory } from './history.js?v=20261123-135808';
-import { initFeedback } from './feedback.js?v=20261123-135808';
-import { renderSetupCheck } from './setupcheck.js?v=20261123-135808';
-import { renderBoard, revealRow, setUndoable, getOffOnly, setOffOnly, shownFunctions, offOnlyLabel } from './board.js?v=20261123-135808';
-import { initDetail, openDetail, closeDetail, isDetailOpen, refreshDetail } from './detail.js?v=20261123-135808';
-import { initEnter, openEnter, closeEnter, isEnterOpen, isDirty, showLeave } from './enter.js?v=20261123-135808';
-import { initMeeting, openMeeting, closeMeeting, isMeetingOpen, requestFullscreen, refreshMeeting, leaveFullscreen } from './meeting.js?v=20261123-135808';
-import { initToast, toast, dismissAll } from './toast.js?v=20261123-135808';
-import { formatDayMedium, formatMonthShort, formatMonthName, termName, useBoardToday } from './format.js?v=20261123-135808';
-import { monthKey, clampIso, addDays, isoTime, monthDate, shiftMonth } from './calendar.js?v=20261123-135808';
-import { renderHome, revealHomeRow, AREA_OPTIONS, fitSide } from './home.js?v=20261123-135808';
-import { renderNav, wireShell, setNavState, toggleMenu, showPopoverFrom, renderScope, PAGES, pageHref } from './shell.js?v=20261123-135808';
-import { initOrg, renderOrg, openPerson, closePerson, isPersonOpen, refreshPerson } from './org.js?v=20261123-135808';
-import { initWor, renderWor, openWorSheet, closeWorSheet, isWorSheetOpen, refreshWorSheet, worDay, attachMeetingSession, syncWorTab, sayWorNote, weekOfDay, worWeeks, weekNear } from './wor.js?v=20261123-135808';
-import { downloadCsv, printDay, boardCsv, saveCsv } from './export.js?v=20261123-135808';
-import { esc, statusMarkup } from './ui.js?v=20261123-135808';
-import { initCustomize, openCustomize, closeCustomize, isCustomizeOpen } from './customize.js?v=20261123-135808';
-import { startTour, endTour, isTourOpen, tourSeen, ARRIVAL_KEY } from './tour.js?v=20261123-135808';
-import { ON, OFF, NOT_ENTERED, NO_GOAL, NO_PRODUCTION, NOT_TRACKED } from './status.js?v=20261123-135808';
-import { initActions, openActions, addAction, listActions, refreshActions } from './actions.js?v=20261123-135808';
-import { initRecorder, openMinutes } from './recorder.js?v=20261123-135808';
-import { initSetup, openSetup } from './setup.js?v=20261123-135808';
+import * as store from './store.js?v=20261215-140707';
+import * as cloud from './cloud.js?v=20261215-140707';
+import { getIdentity } from './identity.js?v=20261215-140707';
+import { initUnlock } from './unlock.js?v=20261215-140707';
+import { initHistory } from './history.js?v=20261215-140707';
+import { initFeedback } from './feedback.js?v=20261215-140707';
+import { renderSetupCheck } from './setupcheck.js?v=20261215-140707';
+import { renderBoard, revealRow, setUndoable, getOffOnly, setOffOnly, shownFunctions, offOnlyLabel } from './board.js?v=20261215-140707';
+import { initDetail, openDetail, closeDetail, isDetailOpen, refreshDetail } from './detail.js?v=20261215-140707';
+import { initEnter, openEnter, closeEnter, isEnterOpen, isDirty, showLeave } from './enter.js?v=20261215-140707';
+import { initMeeting, openMeeting, closeMeeting, isMeetingOpen, requestFullscreen, refreshMeeting, leaveFullscreen } from './meeting.js?v=20261215-140707';
+import { initToast, toast, dismissAll } from './toast.js?v=20261215-140707';
+import { formatDayMedium, formatMonthShort, formatMonthName, termName, useBoardToday } from './format.js?v=20261215-140707';
+import { monthKey, clampIso, addDays, isoTime, monthDate, shiftMonth } from './calendar.js?v=20261215-140707';
+import { renderHome, revealHomeRow, AREA_OPTIONS, fitSide } from './home.js?v=20261215-140707';
+import { renderNav, wireShell, setNavState, toggleMenu, showPopoverFrom, renderScope, PAGES, pageHref } from './shell.js?v=20261215-140707';
+import { initOrg, renderOrg, openPerson, closePerson, isPersonOpen, refreshPerson } from './org.js?v=20261215-140707';
+import { initWor, renderWor, openWorSheet, closeWorSheet, isWorSheetOpen, refreshWorSheet, worDay, attachMeetingSession, syncWorTab, sayWorNote, weekOfDay, worWeeks, weekNear } from './wor.js?v=20261215-140707';
+import { downloadCsv, printDay, boardCsv, saveCsv } from './export.js?v=20261215-140707';
+import { esc, statusMarkup } from './ui.js?v=20261215-140707';
+import { initCustomize, openCustomize, closeCustomize, isCustomizeOpen } from './customize.js?v=20261215-140707';
+import { startTour, endTour, isTourOpen, tourSeen, ARRIVAL_KEY } from './tour.js?v=20261215-140707';
+import { ON, OFF, NOT_ENTERED, NO_GOAL, NO_PRODUCTION, NOT_TRACKED } from './status.js?v=20261215-140707';
+import { initActions, openActions, addAction, listActions, refreshActions } from './actions.js?v=20261215-140707';
+import { initRecorder, openMinutes } from './recorder.js?v=20261215-140707';
+import { initSetup, openSetup } from './setup.js?v=20261215-140707';
+import { initWorth } from './worth.js?v=20261215-140707';
+import { initSummary, refreshSummary, openClosing } from './summary.js?v=20261215-140707';
+import { initStory, refreshStory } from './story.js?v=20261215-140707';
+import { isDemo } from './demo.js?v=20261215-140707';
 
 // We decide where the page scrolls after views close (the saved row).
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
@@ -426,6 +430,7 @@ function renderView() {
   fitSide(); // the sidebar, on every page, drops its extras before it would scroll
   fitDensity();
   syncDayButtons();
+  refreshStory(); // the 5-minute demo's words are read from the board as it stands
 }
 
 /**
@@ -1538,7 +1543,7 @@ function pilotGate(text, { retry = false, link = null } = {}) {
 async function init() {
   // The admin page: boards are made and managed here, before any month loads.
   if (new URLSearchParams(location.search).has('admin') && !cloud.BOARD && (cloud.COPY === 'app' || cloud.COPY === 'dev')) {
-    const { initAdmin } = await import('./admin.js?v=20261123-135808');
+    const { initAdmin } = await import('./admin.js?v=20261215-140707');
     initAdmin();
     return;
   }
@@ -1787,6 +1792,15 @@ async function init() {
     toast,
     onChange: () => { month = store.getMonth(); renderView(); refreshPerson(month); refreshWorSheet(month); },
   });
+  // What a miss is worth: a value typed there changes the cost lines on every page.
+  initWorth({
+    getDay: () => day,
+    onChange: () => { renderView(); refreshDetail(month); refreshWorSheet(month); refreshSummary(); },
+  });
+  // The one-page weekly summary, and (where the demo-only parts show) the closing screen.
+  initSummary({ getMonth: () => month, getDay: () => day });
+  // The 5-minute demo and the link maker, only where the demo-only parts show (js/demo.js).
+  initStory({ getMonth: () => month, getDay: () => day, openClosing });
   window.addEventListener('popstate', onPop);
   let resizeTimer;
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(refreshMeeting, 150); });
@@ -1852,7 +1866,8 @@ function autoTour() {
   // are four and three steps); How it works runs it again.
   if (ask === 'off' || parseRoute().view !== 'board' || isTourOpen()) return;
   // A pilot board never starts a tour on its own; How it works and Take the tour still do.
-  if (ask === '1' || (!cloud.BOARD && !tourSeen(view))) {
+  // A demo copy offers the 5-minute demo instead (its banner); How it works still runs each page's tour.
+  if (ask === '1' || (!cloud.BOARD && !isDemo() && !tourSeen(view))) {
     runTour();
     if (ask === '1') {
       // ?tour=1 is for this visit only: a reload or a shared link won't re-run it.

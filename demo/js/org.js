@@ -3,18 +3,18 @@
 // their accountable leader and roles, their open actions, and this week so far. The organization
 // itself lives in store.js (dor.org.v1) and is edited in Board setup (Draft, Validate, Activate).
 
-import { getOrg, kpiRowsFor, dailyMeasuresOf, DAILY_MEASURE_MAX, ROLES, isoForDay, setOrgDays, boardFirstDay, dateBounds } from './store.js?v=20261123-135808';
-import * as cloud from './cloud.js?v=20261123-135808';
-import { dayStatus, monthStatus, OFF, NO_GOAL, NOT_TRACKED } from './status.js?v=20261123-135808';
-import { formatDayMedium, formatDayLong, plainLabel, dayHeading, formatEnteredAt } from './format.js?v=20261123-135808';
-import { esc, statusMarkup, glyphMarkup } from './ui.js?v=20261123-135808';
-import { icon, DEPT_ICON } from './icons.js?v=20261123-135808';
-import { avatarMarkup, plantName, dueText, periodDateMarkup } from './board.js?v=20261123-135808';
-import { listActions } from './actions.js?v=20261123-135808';
-import { openOnDay } from './action-state.js?v=20261123-135808';
-import { pageHref } from './shell.js?v=20261123-135808';
-import { fitSheetHead } from './detail.js?v=20261123-135808';
-import { weekFor, weekLabel, weekOfDay } from './wor.js?v=20261123-135808';
+import { getOrg, kpiRowsFor, dailyMeasuresOf, DAILY_MEASURE_MAX, ROLES, isoForDay, setOrgDays, boardFirstDay, dateBounds } from './store.js?v=20261215-140707';
+import * as cloud from './cloud.js?v=20261215-140707';
+import { dayStatus, monthStatus, OFF, NO_GOAL, NOT_TRACKED } from './status.js?v=20261215-140707';
+import { formatDayMedium, formatDayLong, plainLabel, dayHeading, formatEnteredAt } from './format.js?v=20261215-140707';
+import { esc, statusMarkup, glyphMarkup } from './ui.js?v=20261215-140707';
+import { icon, DEPT_ICON } from './icons.js?v=20261215-140707';
+import { avatarMarkup, plantName, dueText, periodDateMarkup } from './board.js?v=20261215-140707';
+import { listActions } from './actions.js?v=20261215-140707';
+import { openOnDay } from './action-state.js?v=20261215-140707';
+import { pageHref } from './shell.js?v=20261215-140707';
+import { fitSheetHead } from './detail.js?v=20261215-140707';
+import { weekFor, weekLabel, weekOfDay } from './wor.js?v=20261215-140707';
 
 let ctx = null;
 let dlg = null;
@@ -168,7 +168,10 @@ export function renderOrg(month, day) {
   }
 
   const byId = new Map(org.people.map((p) => [p.id, p]));
-  const top = topPerson(org);
+  // Several people and nobody reports to anyone (a new board with no plant manager set): there is
+  // no top of the chart yet, so nobody is drawn as one. Everyone waits in the list below.
+  const flat = org.people.length > 1 && !org.people.some((p) => p.reportsTo && byId.has(p.reportsTo));
+  const top = flat ? null : topPerson(org);
   const reports = top ? org.people.filter((p) => p.reportsTo === top.id) : [];
   // Everyone reached from the top; area leads have their own row; anyone else waits in "Not placed yet".
   const reached = new Set(top ? [top.id] : []);
@@ -211,19 +214,19 @@ export function renderOrg(month, day) {
 
     <section class="oc-chart" aria-labelledby="oc-chart-title">
       <h2 class="sr-only" id="oc-chart-title">Org chart</h2>
-      ${top ? `<div class="oc-root">${cardMarkup(month, org, top, day, { top: true })}</div>` : '<p class="org-empty">Nobody is in the organization yet. Add people in Board setup.</p>'}
+      ${top ? `<div class="oc-root">${cardMarkup(month, org, top, day, { top: true })}</div>` : flat ? '' : '<p class="org-empty">Nobody is in the organization yet. Add people in Board setup.</p>'}
       ${reports.length ? `<ul class="oc-reports${reports.length > 7 ? ' oc-reports--wrap' : ''}" style="--n: ${reports.length}" aria-label="Reports to ${esc(top.name)}">${reportsList}</ul>` : ''}
       ${unowned.length ? `<p class="org-note">${glyphMarkup('not-entered')}<span>No responsible owner yet: ${esc(unowned.map((f) => f.name).join(', '))}. Assign one in Board setup, under Organization.</span></p>` : ''}
     </section>
 
     ${unplaced.length ? `
     <section class="org-group" aria-labelledby="org-unplaced">
-      <h2 class="org-group-title" id="org-unplaced">Not in the chart yet</h2>
-      <p class="org-group-sub">Nobody is set above them. Pick who they report to in Board setup.</p>
+      <h2 class="org-group-title" id="org-unplaced">${flat ? 'People' : 'Not in the chart yet'}</h2>
+      <p class="org-group-sub">${flat ? 'Nobody reports to anyone yet. Pick who each person reports to in Board setup, and the chart is drawn from that.' : 'Nobody is set above them. Pick who they report to in Board setup.'}</p>
       <ul class="oc-grid">${unplaced.map((p) => `<li>${cardMarkup(month, org, p, day)}</li>`).join('')}</ul>
     </section>` : ''}
 
-    <section class="org-group" aria-labelledby="org-areas">
+    ${org.areas.length ? `<section class="org-group" aria-labelledby="org-areas">
       <h2 class="org-group-title" id="org-areas">Areas</h2>
       <p class="org-group-sub">${esc(plantName(month))}'s production areas. Each can have its own lead.</p>
       <ul class="oc-areas">${org.areas.map((a) => {
@@ -235,7 +238,7 @@ export function renderOrg(month, day) {
             : `<button class="oc-add" type="button" data-open-setup data-setup-section="org" data-setup-focus="area:${esc(a.id)}">${icon('plus', 'i')}Add a lead<span class="sr-only"> for ${esc(a.name)}</span></button>`}
         </li>`;
       }).join('')}</ul>
-    </section>
+    </section>` : ''}
     ${cloud.BOARD ? daysMarkup(doc) : ''}`;
   wireDays(host);
 }

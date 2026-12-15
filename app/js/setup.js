@@ -7,16 +7,16 @@ import {
   readSetup, writeSetup, resetSetup, UNITS, kpiRowsFor, ownerFor, scaleExtraValues, scalePrimaryValues, getMonth, NAME_MAX,
   getOrg, editOrgDraft, checkOrgDraft, activateOrgDraft, discardOrgDraft, snapshotOrg, restoreOrg, ROLES, WEEKDAYS,
   dailyMeasuresOf, measureLoad, DAILY_MEASURE_MAX, ORG_NAME_MAX, isoForDay, boardToday, boardFirstDay,
-} from './store.js?v=20261123-135808';
-import { formatEnteredAt } from './format.js?v=20261123-135808';
-import { glyphMarkup, statusMarkup } from './ui.js?v=20261123-135808';
-import { parseInput, toInputValue, plainLabel } from './format.js?v=20261123-135808';
-import { esc } from './ui.js?v=20261123-135808';
-import { icon, DEPT_ICON } from './icons.js?v=20261123-135808';
-import { avatarMarkup, plantName } from './board.js?v=20261123-135808';
-import { fitSheetHead } from './detail.js?v=20261123-135808';
-import * as cloud from './cloud.js?v=20261123-135808';
-import { RULES, RULE_IDS, defaultRule } from './weekly.js?v=20261123-135808';
+} from './store.js?v=20261215-140707';
+import { formatEnteredAt } from './format.js?v=20261215-140707';
+import { glyphMarkup, statusMarkup } from './ui.js?v=20261215-140707';
+import { parseInput, toInputValue, plainLabel } from './format.js?v=20261215-140707';
+import { esc } from './ui.js?v=20261215-140707';
+import { icon, DEPT_ICON } from './icons.js?v=20261215-140707';
+import { avatarMarkup, plantName } from './board.js?v=20261215-140707';
+import { fitSheetHead } from './detail.js?v=20261215-140707';
+import * as cloud from './cloud.js?v=20261215-140707';
+import { RULE_IDS, boardRule, boardRuleName, weightRowFor } from './weekly.js?v=20261215-140707';
 
 /** The name a new function's owner starts with: not a person yet. */
 const PLACEHOLDER_OWNER = /^\s*(owner name)?\s*$/i;
@@ -277,9 +277,15 @@ const unitOptions = (sel) => UNITS.map((u) => `<option value="${u.id}"${u.id ===
 
 /** The Weekly review's rules as options; the first says which one the KPI uses by default. */
 function weeklyRuleOptions(row, picked) {
-  const def = defaultRule(row);
-  return `<option value=""${picked ? '' : ' selected'}>${esc(`Default: ${RULES[def].name.toLowerCase()}`)}</option>`
-    + RULE_IDS.map((id) => `<option value="${id}"${picked === id ? ' selected' : ''}>${esc(RULES[id].name)}</option>`).join('');
+  // The default as this board works it out: a percent is weighted by the production measure, or
+  // plainly averaged where the board has none; the weighted rule names what it weights by.
+  const month = getMonth();
+  const def = boardRule(month, { ...row, weeklyRule: undefined });
+  const lower = (t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+  return `<option value=""${picked ? '' : ' selected'}>${esc(`Default: ${lower(boardRuleName(month, def))}`)}</option>`
+    // A plant's board with nothing to weight by doesn't offer the weighted rule (it would never have a result).
+    + RULE_IDS.filter((id) => id !== 'weighted' || picked === id || !month.pilot || weightRowFor(month))
+      .map((id) => `<option value="${id}"${picked === id ? ' selected' : ''}>${esc(boardRuleName(month, id))}</option>`).join('');
 }
 
 /** A pilot board's KPI starts on the full date being viewed (each month works out its own start day). */
@@ -661,15 +667,15 @@ function orgSection(month) {
           <fieldset class="org-days"><legend>Production days</legend>
             ${WEEKDAYS.map(([d, name]) => `<label class="org-role"><input type="checkbox" data-org-day="${d}"${days.has(d) ? ' checked' : ''}><span>${name}</span></label>`).join('')}
           </fieldset>
-          <p class="su-note">Departments are the ${month.functions.length} functions above, in meeting order. The workbook's calendar decides which days have production goals.</p>
+          <p class="su-note">Departments are the ${month.functions.length} functions above, in meeting order. ${cloud.BOARD ? 'The days ticked here have production goals. Days off and extra production days are set on the Organization page.' : "The workbook's calendar decides which days have production goals."}</p>
 
-          <h4 class="su-subhead">Areas</h4>
+          ${org.areas.length ? `<h4 class="su-subhead">Areas</h4>
           <table class="org-table">
             <thead><tr><th scope="col">Area</th><th scope="col">Lead</th></tr></thead>
             <tbody>${org.areas.map((a) => `<tr><th scope="row">${esc(a.name)}</th><td><label class="sr-only" for="org-area-${esc(a.id)}-lead">Lead for ${esc(a.name)}</label>
               <select id="org-area-${esc(a.id)}-lead" data-org-area="${esc(a.id)}">${personOptions(people, a.lead)}</select></td></tr>`).join('')}</tbody>
           </table>
-          <p class="su-note">From the workbook's area columns. Add a person below to make them an area's lead.</p>
+          <p class="su-note">From the workbook's area columns. Add a person below to make them an area's lead.</p>` : ''}
 
           <h4 class="su-subhead">Shifts</h4>
           <ul class="org-shifts">${org.shifts.map((sh) => `<li><label class="sr-only" for="org-shift-${esc(sh.id)}">Shift name</label>
@@ -936,7 +942,7 @@ function render() {
           <h3 class="su-head" id="su-plant">Plant</h3>
           <div class="su-field">
             <label for="su-plant-name">Plant name</label>
-            <input id="su-plant-name" type="text" data-plant-input value="${esc(month.plant)}" maxlength="${NAME_MAX.plant}" data-max="${NAME_MAX.plant}" autocomplete="off" aria-describedby="su-plant-note">
+            <input id="su-plant-name" type="text" data-plant-input value="${esc(month.ownPlant ?? month.plant)}" maxlength="${NAME_MAX.plant}" data-max="${NAME_MAX.plant}" autocomplete="off" aria-describedby="su-plant-note">
             <p class="su-note" id="su-plant-note"><span data-plant-shows>Shows as "${esc(plantName(month))}" on the board.</span> <span class="su-limit" data-limit>Up to ${NAME_MAX.plant} characters.</span></p>
           </div>
         </section>
@@ -1148,6 +1154,8 @@ function onChange(e) {
     }
     k.unit = el.value;
     delete k.rollup; // follows the unit unless picked
+    // The week follows the new unit too: a stock count's "last value of the week" is wrong for a percent.
+    delete k.weeklyRule;
   } else if (el.dataset.k === 'weeklyRule') {
     if (el.value) k.weeklyRule = el.value; else delete k.weeklyRule;
   } else {

@@ -2,19 +2,21 @@
 // <dialog> + showModal gives the dimmed, inert background and Esc; focus is
 // moved in JS because autofocus is ignored here.
 
-import { dailySeries, leadingIndicatorsFor, kpiRowById, isoForDay, notesFor, hasProblem } from './store.js?v=20261123-135808';
-import { dayStatus, monthStatus, isProductionDay, compareToGoal, ON, OFF, NO_PRODUCTION, NOT_TRACKED, NOT_ENTERED } from './status.js?v=20261123-135808';
+import { dailySeries, leadingIndicatorsFor, kpiRowById, isoForDay, notesFor, hasProblem, readValues, earlierOf } from './store.js?v=20261215-140707';
+import { dayGap, costOf, weightOf, moneyInline } from './value.js?v=20261215-140707';
+import { realityCheck, realityMarkup } from './reality.js?v=20261215-140707';
+import { dayStatus, monthStatus, isProductionDay, compareToGoal, ON, OFF, NO_PRODUCTION, NOT_TRACKED, NOT_ENTERED } from './status.js?v=20261215-140707';
 import {
   formatPair, plainLabel, formatDayMedium, formatMonthShort, monthSoFar,
   dayHeading, weekday, formatMonthName, lowerNote,
-} from './format.js?v=20261123-135808';
+} from './format.js?v=20261215-140707';
 import {
   measureMarkup, enteredByMarkup, recordText, problemStatusMarkup, notesText, actionStateFor, ACTION_WORD, issueGap, ISSUE_GAP_WORD,
-} from './board.js?v=20261123-135808';
-import { esc, statusMarkup, glyphMarkup, issueStatusMarkup } from './ui.js?v=20261123-135808';
-import { barChart, lineChart, yearChart, dataTable } from './charts.js?v=20261123-135808';
-import { actionsFor, openActions } from './actions.js?v=20261123-135808';
-import { isOpenAction, isVerifiedAction, actionStateMarkup } from './action-state.js?v=20261123-135808';
+} from './board.js?v=20261215-140707';
+import { esc, statusMarkup, glyphMarkup, issueStatusMarkup } from './ui.js?v=20261215-140707';
+import { barChart, lineChart, yearChart, dataTable } from './charts.js?v=20261215-140707';
+import { actionsFor, openActions } from './actions.js?v=20261215-140707';
+import { isOpenAction, isVerifiedAction, actionStateMarkup } from './action-state.js?v=20261215-140707';
 
 const AREAS = ['mold', 'bond', 'prime', 'compounding'];
 
@@ -380,6 +382,16 @@ function render(month, fn, day) {
   const dayMeasure = plainLabel(fn.kpiDaily);
   const monthMeasure = plainLabel(fn.kpiMonthly);
   const question = fn.dorQuestion?.trim();
+  // Under the two blocks: what the day's miss cost at the value typed for this measure, and the goal
+  // reality check (plant totals only; a line that can't be worked out is left off).
+  let worth = '';
+  if (!useArea) {
+    try {
+      const cost = costOf(dayGap(fn, day, weightOf(month)), readValues()[fn.id]);
+      worth = (cost === null ? '' : `<p class="cost-note" data-cost>This miss cost <strong>${esc(moneyInline(cost))}</strong> at your value. <button class="btn--text" type="button" data-open-worth>Change values</button></p>`)
+        + realityMarkup(realityCheck(month, fn, day, earlierOf(month)));
+    } catch { worth = ''; }
+  }
   // A KPI added in Board setup isn't judged before the day it was added: say when it starts.
   const start = (fn.daily?.plant ?? []).find((r) => !r.beforeStart)?.day;
   const notYet = `<p class="kpi-figure kpi-figure--empty">${start ? `Tracked from ${esc(formatDayMedium(month, start))}` : 'Not tracked yet'}</p>`;
@@ -441,6 +453,7 @@ function render(month, fn, day) {
             ${measureMarkup(month, fn.kpiMonthly, '', 'p', 'kpi-measure')}
           </section>
         </div>
+        ${worth ? `<div class="sheet-worth">${worth}</div>` : ''}
         ${canArea ? `<p class="scope-switch">${useArea
           ? `The day shows ${esc(areaWord)} only. The month is the plant total.`
           : `The day shows the plant total. The board's Area filter is ${esc(areaWord)}.`}

@@ -7,8 +7,8 @@
 // 800 ms of quiet, with a version check and a three-way merge (js/merge.js). Every
 // other key stays on the device.
 
-import { CLOUD } from './cloud-config.js?v=20261123-135808';
-import { mergeDoc } from './merge.js?v=20261123-135808';
+import { CLOUD } from './cloud-config.js?v=20261215-140707';
+import { mergeDoc } from './merge.js?v=20261215-140707';
 
 const ID_RE = /^[0-9a-f]{32}$/;
 const NAME_RE = /^(setup|org|weekly|actions|meetings|numbers-20\d{2}-(0[1-9]|1[0-2]))$/;
@@ -88,15 +88,20 @@ function fail(code) {
   return e;
 }
 
-export async function rpc(name, args) {
+// A request sent as the page is put away may outlive the page; browsers allow that for small ones only.
+const KEEPALIVE_BYTES = 60000;
+
+export async function rpc(name, args, { leaving = false } = {}) {
   let res;
   try {
+    const body = JSON.stringify(args);
     res = await fetch(CLOUD.url + '/rest/v1/rpc/' + name, {
       method: 'POST',
       headers: { apikey: CLOUD.key, 'Content-Type': 'application/json' },
-      body: JSON.stringify(args),
+      body,
       cache: 'no-store',
       referrerPolicy: 'no-referrer',
+      ...(leaving && body.length <= KEEPALIVE_BYTES ? { keepalive: true } : {}),
     });
   } catch {
     throw fail('offline');
@@ -276,7 +281,7 @@ function persistPending() {
 
 /* ---------- Saving ---------- */
 
-async function flush(name) {
+async function flush(name, { leaving = false } = {}) {
   const d = docs.get(name);
   if (!d || !d.dirty || d.inflight || d.refused) return;
   clearTimeout(timers.get(name));
@@ -292,7 +297,7 @@ async function flush(name) {
     const out = await rpc('pilot_save', {
       p_board: BOARD, p_key: key, p_name: name, p_base_version: d.version,
       p_body: sending, p_who: String(who() ?? '').slice(0, 80),
-    });
+    }, { leaving });
     offline = false;
     retryIndex = 0;
     if (out?.ok) {
@@ -323,8 +328,17 @@ async function flush(name) {
   if (again && !offline) flush(name);
 }
 
-function flushAll() {
-  for (const [name, d] of docs) if (d.dirty && !d.inflight) flush(name);
+function flushAll(opts) {
+  for (const [name, d] of docs) if (d.dirty && !d.inflight) flush(name, opts);
+}
+
+/**
+ * The page is being put away (a phone locked, the tab switched or closed): send what is waiting now
+ * instead of after the quiet moment, so a number typed a second ago doesn't sit on this phone until
+ * the board is opened again. What can't be sent stays on the device as before.
+ */
+function saveOnLeave() {
+  if (hasUnsaved()) flushAll({ leaving: true });
 }
 
 function scheduleRetry() {
@@ -378,7 +392,8 @@ function startWatching() {
   if (watching) return;
   watching = true;
   setInterval(poll, POLL_MS);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') poll(); else saveOnLeave(); });
+  window.addEventListener('pagehide', saveOnLeave);
   window.addEventListener('beforeunload', (e) => {
     if (hasUnsaved()) { e.preventDefault(); e.returnValue = ''; }
   });

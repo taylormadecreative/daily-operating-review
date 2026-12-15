@@ -4,11 +4,11 @@
 // view above it. Keyboard: focus moves into the card, ← → step, Esc skips, and
 // focus goes back where it was afterwards.
 
-import { pageHref } from './shell.js?v=20261123-135808';
-import * as cloud from './cloud.js?v=20261123-135808';
-import { esc } from './ui.js?v=20261123-135808';
-import { getSettings, derive } from './customize.js?v=20261123-135808';
-import { dayStatus, OFF } from './status.js?v=20261123-135808';
+import { pageHref } from './shell.js?v=20261215-140707';
+import * as cloud from './cloud.js?v=20261215-140707';
+import { esc } from './ui.js?v=20261215-140707';
+import { getSettings, derive } from './customize.js?v=20261215-140707';
+import { dayStatus, OFF } from './status.js?v=20261215-140707';
 
 const FLAG = { home: 'demo.tour.home.v1', dor: 'demo.tour.dor.v2', org: 'demo.tour.org.v1', wor: 'demo.tour.wor.v1' };
 export const ARRIVAL_KEY = 'demo.tour.arrival';
@@ -67,7 +67,7 @@ function homeSteps(month, day) {
       // A card that has to sit over this wide panel goes on its left: the status dots are on the right.
       side: 'left',
       title: 'Every function at a glance',
-      text: `Each function's plant total and month so far. A green dot is on track, a red dot with ! is off goal, a gray ring is not entered yet. A function with several KPIs is off goal when any of them is. ${pointWords()}`,
+      text: `Each function's ${cloud.BOARD ? 'day' : 'plant total'} and month so far. A green dot is on track, a red dot with ! is off goal, a gray ring is not entered yet. A function with several KPIs is off goal when any of them is. ${pointWords()}`,
     },
     {
       target: ['.panel--issues'],
@@ -140,7 +140,10 @@ function boardV2Steps(month, day) {
     {
       target: ['.board-page .scope-line'],
       title: 'What the board is showing',
-      text: cloud.here("This line names the plant, the area, the day, how many functions have entered their numbers, and that it's saved on this device.") + " Pick an area and the Status column shows that area's day; a missing area number reads Not entered, never the plant's.",
+      // A plant's own board has no areas to pick.
+      text: cloud.BOARD
+        ? cloud.here("This line names the plant, the day, how many functions have entered their numbers, and that it's saved on this device.")
+        : "This line names the plant, the area, the day, how many functions have entered their numbers, and that it's saved on this device. Pick an area and the Status column shows that area's day; a missing area number reads Not entered, never the plant's.",
     },
     ...(row ? [{
       target: [`${row} .kpirow`, row],

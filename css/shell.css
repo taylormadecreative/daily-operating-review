@@ -191,6 +191,8 @@
   .scope-line > .scope-saved { white-space: normal; }
 }
 .scope-plant { color: var(--ink); font-weight: 700; }
+/* A sample board's numbers are made up: said on every page, in the line's own ink. */
+.scope-sample { color: var(--ink); font-weight: 650; }
 .scope-check { width: 13px; height: 13px; flex: none; color: var(--ink-2); }
 .scope-saved.is-off { color: var(--off); font-weight: 650; }
 /* A pilot board's warning (not saved yet, unlock ended): the off glyph at the check mark's size. */
